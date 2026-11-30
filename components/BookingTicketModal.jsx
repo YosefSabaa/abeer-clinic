@@ -1,12 +1,21 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import QRCodeSVG from '@/components/QRCodeSVG'
 
 export default function BookingTicketModal({ ticket, onClose }) {
+  const [copied, setCopied] = useState(false)
+
   if (!ticket) return null
 
+  const ticketPath = `/ticket/${encodeURIComponent(ticket.bookingCode || ticket.id || '')}`
+  const ticketUrl =
+    ticket.ticketUrl ||
+    (typeof window !== 'undefined' ? `${window.location.origin}${ticketPath}` : ticketPath)
+
   const qrPayload = [
+    ticketUrl,
     `CODE:${ticket.bookingCode}`,
     `QUEUE:#${ticket.queueNumber}`,
     `DATE:${ticket.date}`,
@@ -14,6 +23,23 @@ export default function BookingTicketModal({ ticket, onClose }) {
     `NAME:${ticket.patientName}`,
     `PHONE:${ticket.patientPhone}`,
   ].join('\n')
+
+  const handleCopyTicketLink = async () => {
+    try {
+      await navigator.clipboard.writeText(ticketUrl)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2500)
+    } catch {
+      const input = document.createElement('input')
+      input.value = ticketUrl
+      document.body.appendChild(input)
+      input.select()
+      document.execCommand('copy')
+      document.body.removeChild(input)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2500)
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
@@ -57,6 +83,36 @@ export default function BookingTicketModal({ ticket, onClose }) {
             <p className="text-[11px] text-slate-500 text-center">
               أظهر هذا الرمز للاستقبال عند حضورك للعيادة
             </p>
+          </div>
+
+          {/* Direct Ticket Link Box */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2 no-print">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-600">رابط تذكرة الحجز المباشر</span>
+              <Link
+                href={ticketPath}
+                target="_blank"
+                className="text-[11px] font-bold clinic-accent-text hover:underline"
+              >
+                فتح الصفحة ↗
+              </Link>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                dir="ltr"
+                value={ticketUrl}
+                className="flex-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-700 truncate"
+              />
+              <button
+                type="button"
+                onClick={handleCopyTicketLink}
+                className="shrink-0 bg-slate-900 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold hover:bg-slate-800 transition"
+              >
+                {copied ? '✓ تم النسخ' : 'نسخ'}
+              </button>
+            </div>
           </div>
 
           {/* Details List */}

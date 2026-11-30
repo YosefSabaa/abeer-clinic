@@ -212,6 +212,15 @@ export async function POST(request) {
       : settings.booking_rules?.consultation_price || 360
     const priceLabel = `${priceValue} ${settings.booking_rules?.currency_ar || 'ج.م'}`
 
+    const originHeader =
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      request.headers.get('origin') ||
+      (request.headers.get('x-forwarded-host')
+        ? `${request.headers.get('x-forwarded-proto') || 'https'}://${request.headers.get('x-forwarded-host')}`
+        : request.nextUrl?.origin || 'http://localhost:3000')
+    const baseUrl = String(originHeader).replace(/\/+$/, '')
+    const ticketUrl = `${baseUrl}/ticket/${encodeURIComponent(bookingCode)}`
+
     let notificationSent = false
     let whatsappError = null
     if (settings.whatsapp_settings?.auto_confirmation_enabled !== false) {
@@ -227,6 +236,7 @@ export async function POST(request) {
           clinicAddress: settings.clinic_contact?.address_ar,
           queueNumber,
           bookingCode,
+          ticketUrl,
           templateName: settings.whatsapp_settings?.template_name,
           whatsappSettings: settings.whatsapp_settings,
         })
@@ -245,6 +255,7 @@ export async function POST(request) {
       ticket: {
         id: appointment.id,
         bookingCode,
+        ticketUrl,
         queueNumber,
         waitingAhead,
         date,
