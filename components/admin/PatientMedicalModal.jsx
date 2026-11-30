@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { addDays, format } from 'date-fns'
+import { normalizePhone } from '@/lib/booking'
 
 const QUICK_DIAGNOSES = [
   'متابعة حمل طبيعي',
@@ -59,9 +60,14 @@ export default function PatientMedicalModal({
   const [meds, setMeds] = useState([emptyMed()])
   const [notes, setNotes] = useState('')
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [saveSuccess, setSaveSuccess] = useState('')
   const [printingRec, setPrintingRec] = useState(null)
 
-  const patientRecords = medicalRecords.filter((r) => r.patient_phone === patient.phone)
+  const targetPhone = normalizePhone(patient.phone)
+  const patientRecords = medicalRecords.filter(
+    (r) => normalizePhone(r.patient_phone) === targetPhone
+  )
   const doc = settings?.doctor_profile || {}
   const contact = settings?.clinic_contact || {}
 
@@ -89,11 +95,17 @@ export default function PatientMedicalModal({
 
   const handleSave = async (e, andPrint = false) => {
     e?.preventDefault()
-    if (!diagnosis.trim()) return
+    if (!diagnosis.trim()) {
+      setSaveError('يرجى كتابة التشخيص قبل الحفظ.')
+      return
+    }
     setSaving(true)
+    setSaveError('')
+    setSaveSuccess('')
+
     const prescriptionText = buildPrescriptionText()
     const payload = {
-      patient_phone: patient.phone,
+      patient_phone: targetPhone,
       patient_name: patient.name,
       visit_date: visitDate,
       symptoms: symptoms.trim(),
@@ -104,6 +116,7 @@ export default function PatientMedicalModal({
     }
     try {
       await onAddRecord(payload)
+      setSaveSuccess('تم حفظ الكشف والروشتة في قاعدة البيانات بنجاح ✓')
       if (andPrint) {
         setPrintingRec(payload)
         setTimeout(() => window.print(), 150)
@@ -113,6 +126,9 @@ export default function PatientMedicalModal({
       setMeds([emptyMed()])
       setNotes('')
       setNextVisit('')
+    } catch (err) {
+      // عدم مسح النموذج عند حدوث خطأ وإظهار السبب بوضوح داخل النافذة
+      setSaveError(err.message || 'تعذر حفظ الكشف في قاعدة البيانات.')
     } finally {
       setSaving(false)
     }
@@ -158,15 +174,15 @@ export default function PatientMedicalModal({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[10px]">اسم المريض</span>
+                  <span className="text-slate-400 block text-[10px]">اسم المريضة</span>
                   <strong className="text-slate-900">{patient.name}</strong>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">رقم الهاتف</span>
-                  <strong className="text-slate-900" dir="ltr">{patient.phone}</strong>
+                  <strong className="text-slate-900" dir="ltr">{targetPhone}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">السن</span>
+                  <span className="text-slate-400 block text-[10px]">العمر</span>
                   <strong className="text-slate-900">
                     {patient.age ? `${patient.age} ${patient.age_unit === 'months' ? 'شهر' : 'سنة'}` : '—'}
                   </strong>
@@ -222,9 +238,8 @@ export default function PatientMedicalModal({
           </div>
         )}
 
-        {/* Main Clinical Workspace Modal (hidden on print) */}
+        {/* Main Clinical Workspace Modal */}
         <div className="clinic-card border clinic-border rounded-3xl overflow-hidden shadow-2xl no-print">
-          {/* Patient Summary Top Bar */}
           <div className="clinic-surface border-b clinic-border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-12 h-12 rounded-2xl clinic-accent-bg text-white flex items-center justify-center font-alexandria font-bold text-lg shrink-0 shadow-glow">
@@ -242,19 +257,24 @@ export default function PatientMedicalModal({
                   )}
                   {patient.marital_status && (
                     <span className="text-[11px] px-2.5 py-0.5 rounded-full clinic-card border clinic-border clinic-text-secondary">
-                      {patient.marital_status === 'married' ? 'مدام' : 'آنسة'}
+                      {patient.marital_status === 'married' ? 'متزوجة' : 'آنسة'}
+                    </span>
+                  )}
+                  {patient.national_id && (
+                    <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full clinic-card border clinic-border clinic-text-muted" dir="ltr">
+                      {patient.national_id}
                     </span>
                   )}
                 </div>
                 <p className="text-xs clinic-accent-text mt-0.5" dir="ltr">
-                  {patient.phone}
+                  {targetPhone}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
               <Link
-                href={`/admin/whatsapp?phone=${encodeURIComponent(patient.phone || '')}&name=${encodeURIComponent(patient.name || '')}`}
+                href={`/admin/whatsapp?phone=${encodeURIComponent(targetPhone || '')}&name=${encodeURIComponent(patient.name || '')}`}
                 className="bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 px-3.5 py-2 rounded-xl text-xs font-bold transition"
               >
                 💬 واتساب
@@ -269,7 +289,6 @@ export default function PatientMedicalModal({
             </div>
           </div>
 
-          {/* Chronic Notes Alert Banner */}
           {patient.chronic_notes && (
             <div className="mx-4 sm:mx-5 mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-center gap-2">
               <span className="text-base">⚠️</span>
@@ -279,7 +298,6 @@ export default function PatientMedicalModal({
             </div>
           )}
 
-          {/* Mobile Tab Switcher */}
           <div className="grid grid-cols-2 gap-2 p-4 pb-0 lg:hidden">
             <button
               type="button"
@@ -305,14 +323,23 @@ export default function PatientMedicalModal({
             </button>
           </div>
 
-          {/* 2-Column Clinical Layout */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 sm:p-5">
-            {/* Right Column: Structured Consultation & Rx Builder */}
             <form
               onSubmit={(e) => handleSave(e, false)}
               className={`lg:col-span-7 space-y-4 ${mobileTab === 'history' ? 'hidden lg:block' : ''}`}
             >
-              {/* Section 1: Visit Dates */}
+              {saveError && (
+                <div className="p-3.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-bold">
+                  ⚠️ {saveError}
+                </div>
+              )}
+
+              {saveSuccess && (
+                <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+                  {saveSuccess}
+                </div>
+              )}
+
               <div className="clinic-main border clinic-border rounded-2xl p-4 space-y-3">
                 <h3 className="text-xs font-bold clinic-accent-text flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full clinic-accent-bg text-white inline-flex items-center justify-center text-[10px]">
@@ -362,7 +389,6 @@ export default function PatientMedicalModal({
                 </div>
               </div>
 
-              {/* Section 2: Diagnosis & Symptoms */}
               <div className="clinic-main border clinic-border rounded-2xl p-4 space-y-3">
                 <h3 className="text-xs font-bold clinic-accent-text flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full clinic-accent-bg text-white inline-flex items-center justify-center text-[10px]">
@@ -407,7 +433,6 @@ export default function PatientMedicalModal({
                 </div>
               </div>
 
-              {/* Section 3: Structured Prescription Builder (Rx) */}
               <div className="clinic-main border clinic-border rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold clinic-accent-text flex items-center gap-2">
@@ -499,7 +524,6 @@ export default function PatientMedicalModal({
                 </div>
               </div>
 
-              {/* Submit Buttons */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="submit"
@@ -519,7 +543,6 @@ export default function PatientMedicalModal({
               </div>
             </form>
 
-            {/* Left Column: Medical History Timeline */}
             <div
               className={`lg:col-span-5 space-y-3 ${mobileTab === 'write' ? 'hidden lg:block' : ''}`}
             >

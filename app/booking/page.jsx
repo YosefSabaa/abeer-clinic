@@ -17,7 +17,7 @@ import WorkingHours from '@/components/WorkingHours'
 import PreviousBooking from '@/components/PreviousBooking'
 import BottomNav from '@/components/BottomNav'
 import Footer from '@/components/Footer'
-import { bookAppointment, normalizePhone } from '@/lib/booking'
+import { bookAppointment } from '@/lib/booking'
 
 export default function BookingPage() {
   const { settings, locale, setLocale, mounted } = useClinic()
@@ -27,6 +27,7 @@ export default function BookingPage() {
   const [queueInfo, setQueueInfo] = useState(null)
   const [loadingQueue, setLoadingQueue] = useState(false)
   const [visitType, setVisitType] = useState('كشف')
+  const [patientAccount, setPatientAccount] = useState(null)
   const [form, setForm] = useState({
     name: '',
     phone: '',
@@ -39,18 +40,33 @@ export default function BookingPage() {
   const [message, setMessage] = useState(null)
   const [confirmedTicket, setConfirmedTicket] = useState(null)
 
+  const applyPatientToForm = useCallback((patient) => {
+    setPatientAccount(patient)
+    if (!patient) return
+    setForm((prev) => ({
+      ...prev,
+      name: patient.name || '',
+      phone: patient.phone || '',
+      age: patient.age ? String(patient.age) : '',
+      maritalStatus: patient.marital_status || prev.maritalStatus || '',
+      customAnswers: {
+        ...(prev.customAnswers || {}),
+        ...(patient.marital_status ? { 'الحالة الاجتماعية': patient.marital_status } : {}),
+      },
+    }))
+  }, [])
+
   useEffect(() => {
     setCurrentWeek(new Date())
-    const savedPhone = localStorage.getItem('patient_phone')
-    const savedName = localStorage.getItem('patient_name')
-    if (savedPhone || savedName) {
-      setForm((prev) => ({
-        ...prev,
-        phone: savedPhone || '',
-        name: savedName || '',
-      }))
-    }
-  }, [])
+    fetch('/api/patient/me', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authenticated && data.patient) {
+          applyPatientToForm(data.patient)
+        }
+      })
+      .catch(() => {})
+  }, [applyPatientToForm])
 
   useEffect(() => {
     if (settings?.booking_rules?.consultation_label_ar) {
@@ -80,31 +96,48 @@ export default function BookingPage() {
 
   useEffect(() => {
     fetchQueueStatus(selectedDate)
-  }, [selectedDate, fetchQueueStatus])
+  }, [selectedDate, patientAccount?.id, fetchQueueStatus])
+
+  const handleAuthSuccess = async (patient) => {
+    applyPatientToForm(patient)
+    setMessage(null)
+    if (selectedDate) {
+      await fetchQueueStatus(selectedDate)
+    }
+  }
+
+  const handleLogout = async () => {
+    await fetch('/api/patient/logout', { method: 'POST' })
+    setPatientAccount(null)
+    setForm({
+      name: '',
+      phone: '',
+      maritalStatus: '',
+      age: '',
+      ageUnit: 'years',
+      customAnswers: {},
+    })
+  }
 
   const handleSubmit = async () => {
-    if (!selectedDate || !queueInfo?.isOpen || queueInfo?.isFull) return
+    if (!patientAccount || !selectedDate || !queueInfo?.isOpen || queueInfo?.isFull) return
     setLoading(true)
     setMessage(null)
 
     try {
-      const cleanPhone = normalizePhone(form.phone)
       const dateStr = format(selectedDate, 'yyyy-MM-dd')
       const result = await bookAppointment({
-        name: form.name,
-        phone: cleanPhone,
+        name: patientAccount.name || form.name,
+        phone: patientAccount.phone || form.phone,
         date: dateStr,
         maritalStatus: form.maritalStatus,
-        age: form.age,
-        ageUnit: form.ageUnit,
+        age: patientAccount.age || form.age,
+        ageUnit: 'years',
         visitType,
         customAnswers: form.customAnswers,
       })
 
       if (result.success) {
-        localStorage.setItem('patient_phone', cleanPhone)
-        localStorage.setItem('patient_name', form.name.trim())
-
         const whatsappNote =
           result.whatsappNotification === 'sent'
             ? ' وتم إرسال تفاصيل الموعد عبر واتساب.'
@@ -169,10 +202,18 @@ export default function BookingPage() {
                 loadingQueue={loadingQueue}
                 visitType={visitType}
                 setVisitType={setVisitType}
+                patientAccount={patientAccount}
               />
             )}
 
-            <PatientForm locale={locale} form={form} setForm={setForm} />
+            <PatientForm
+              locale={locale}
+              form={form}
+              setForm={setForm}
+              patientAccount={patientAccount}
+              onAuthSuccess={handleAuthSuccess}
+              onLogout={handleLogout}
+            />
 
             <BookingSummary
               locale={locale}
@@ -180,6 +221,7 @@ export default function BookingPage() {
               queueInfo={queueInfo}
               visitType={visitType}
               form={form}
+              patientAccount={patientAccount}
               loading={loading}
               onSubmit={handleSubmit}
               message={message}

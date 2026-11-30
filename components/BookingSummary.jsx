@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { ar, enUS } from 'date-fns/locale'
 import { useClinic } from '@/lib/clinic-context'
 import { t } from '@/lib/i18n'
+import { isQuestionVisibleForMaritalStatus } from '@/components/PatientForm'
 
 export default function BookingSummary({
   locale: propLocale,
@@ -12,6 +13,7 @@ export default function BookingSummary({
   queueInfo,
   visitType,
   form,
+  patientAccount,
   loading,
   onSubmit,
   message,
@@ -20,25 +22,26 @@ export default function BookingSummary({
   const locale = propLocale || ctxLocale
   const dateLocale = locale === 'ar' ? ar : enUS
 
-  const questions = settings.booking_questions || []
+  const questions = (settings.booking_questions || []).filter(
+    (q) => q.field_key !== 'age' && isQuestionVisibleForMaritalStatus(q, form.maritalStatus)
+  )
+
   const missingRequiredQuestion = questions.find((q) => {
     if (!q.required) return false
     const key = q.label_ar || q.id
     const v =
       form.customAnswers?.[key] ||
-      (q.field_key === 'maritalStatus' ? form.maritalStatus : '') ||
-      (q.field_key === 'age' ? form.age : '')
+      (q.field_key === 'maritalStatus' ? form.maritalStatus : '')
     return !String(v || '').trim()
   })
 
   const isBookingOpen = settings.doctor_profile?.available_for_booking !== false
   const canBook =
     isBookingOpen &&
+    Boolean(patientAccount) &&
     selectedDate &&
     queueInfo?.isOpen &&
     !queueInfo?.isFull &&
-    form.name.trim().length >= 2 &&
-    form.phone.trim().length >= 9 &&
     !missingRequiredQuestion
 
   const doctorName =
@@ -50,6 +53,11 @@ export default function BookingSummary({
     locale === 'ar'
       ? settings.booking_rules?.booking_notice_ar
       : settings.booking_rules?.booking_notice_en || settings.booking_rules?.booking_notice_ar
+
+  const estimatedTimeDisplay =
+    locale === 'en'
+      ? queueInfo?.estimatedTimeEn || queueInfo?.estimatedTimeArabic
+      : queueInfo?.estimatedTimeArabic
 
   return (
     <div className="clinic-card rounded-2xl p-4 border clinic-border shadow-card animate-slide-up overflow-hidden">
@@ -75,7 +83,7 @@ export default function BookingSummary({
         <div className="flex justify-between gap-2 py-1.5 border-b clinic-border">
           <span className="clinic-text-muted shrink-0">الوقت التقريبي للدخول</span>
           <span className="clinic-text font-bold" dir="ltr">
-            {queueInfo?.estimatedTimeArabic || '—'}
+            {estimatedTimeDisplay || '—'}
           </span>
         </div>
         <div className="flex justify-between gap-2 py-1.5">
@@ -103,13 +111,15 @@ export default function BookingSummary({
         <p className="text-[10px] clinic-text-muted mt-2 text-center">
           {!isBookingOpen
             ? 'الحجز متوقف حاليًا من قِبل العيادة'
-            : !selectedDate
-              ? 'اختر يومًا من التقويم'
-              : queueInfo?.isFull
-                ? 'اكتمل عدد حجوزات هذا اليوم، اختر يومًا آخر'
-                : missingRequiredQuestion
-                  ? `يرجى الإجابة على: ${missingRequiredQuestion.label_ar}`
-                  : 'أدخل الاسم ورقم الهاتف'}
+            : !patientAccount
+              ? 'يرجى تسجيل الدخول أو إنشاء حساب المريضة أولاً'
+              : !selectedDate
+                ? 'اختر يومًا من التقويم'
+                : queueInfo?.isFull
+                  ? 'اكتمل عدد حجوزات هذا اليوم، اختر يومًا آخر'
+                  : missingRequiredQuestion
+                    ? `يرجى الإجابة على: ${missingRequiredQuestion.label_ar}`
+                    : 'استكمل البيانات المطلوبة'}
         </p>
       )}
 

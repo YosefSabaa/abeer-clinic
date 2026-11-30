@@ -98,6 +98,9 @@ export default function AdminShell({
     return Boolean(sessionInfo.permissions?.[item.perm])
   })
 
+  const canWhatsapp =
+    !sessionInfo || sessionInfo.role === 'doctor' || Boolean(sessionInfo.permissions?.manageWhatsapp)
+
   return (
     <div className="min-h-screen clinic-main flex flex-col overflow-x-hidden">
       <header className="sticky top-0 z-40 h-14 clinic-card border-b clinic-border px-3 sm:px-5 flex items-center justify-between gap-2 no-print">
@@ -199,50 +202,76 @@ export default function AdminShell({
             mobileMenuOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'
           }`}
         >
-          <nav className="space-y-1.5 mt-1">
-            {allowedNav.map((item) => {
-              const isActive = activeSection === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectSection(item.id)
-                    setMobileMenuOpen(false)
-                  }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${
-                    isActive
-                      ? 'clinic-surface border clinic-border clinic-text shadow-sm'
-                      : 'clinic-text-secondary hover:clinic-card border border-transparent'
-                  }`}
+          <div className="space-y-4">
+            <nav className="space-y-1.5 mt-1">
+              {allowedNav.map((item) => {
+                const isActive = activeSection === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectSection(item.id)
+                      setMobileMenuOpen(false)
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${
+                      isActive
+                        ? 'clinic-surface border clinic-border clinic-text shadow-sm'
+                        : 'clinic-text-secondary hover:clinic-card border border-transparent'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <NavIcon id={item.id} active={isActive} />
+                      <span>{locale === 'ar' ? item.label_ar : item.label_en}</span>
+                    </span>
+
+                    {item.id === 'consultations' && pendingConsultationsCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full clinic-accent-bg text-white text-[10px] font-bold">
+                        {pendingConsultationsCount}
+                      </span>
+                    )}
+
+                    {item.id === 'today' && (
+                      <span className="flex items-center gap-1.5">
+                        {todayCount > 0 && (
+                          <span className="text-[10px] clinic-text-muted">{todayCount}</span>
+                        )}
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            todayCount > 0 ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-500/40'
+                          }`}
+                        />
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </nav>
+
+            {canWhatsapp && (
+              <div className="pt-3 border-t clinic-border space-y-1.5">
+                <p className="px-3 text-[10px] font-bold clinic-text-muted">واتساب العيادة</p>
+                <Link
+                  href="/admin/whatsapp/templates"
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-emerald-400 hover:clinic-surface transition"
                 >
-                  <span className="flex items-center gap-2.5">
-                    <NavIcon id={item.id} active={isActive} />
-                    <span>{locale === 'ar' ? item.label_ar : item.label_en}</span>
+                  <span className="flex items-center gap-2">
+                    <span>📤</span>
+                    <span>إرسال قالب واتساب</span>
                   </span>
-
-                  {item.id === 'consultations' && pendingConsultationsCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full clinic-accent-bg text-white text-[10px] font-bold">
-                      {pendingConsultationsCount}
-                    </span>
-                  )}
-
-                  {item.id === 'today' && (
-                    <span className="flex items-center gap-1.5">
-                      {todayCount > 0 && (
-                        <span className="text-[10px] clinic-text-muted">{todayCount}</span>
-                      )}
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          todayCount > 0 ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-500/40'
-                        }`}
-                      />
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </nav>
+                </Link>
+                <Link
+                  href="/admin/whatsapp"
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold clinic-text-secondary hover:clinic-surface transition"
+                >
+                  <span className="flex items-center gap-2">
+                    <span>💬</span>
+                    <span>محادثات واتساب</span>
+                  </span>
+                </Link>
+              </div>
+            )}
+          </div>
 
           <div className="pt-3 border-t clinic-border space-y-2">
             <button

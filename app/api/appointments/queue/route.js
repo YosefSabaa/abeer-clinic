@@ -1,5 +1,8 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { loadClinicSettingsFromDB } from '@/lib/clinic-settings-server'
+import { getPatientSession } from '@/lib/patient-auth'
+import { checkFollowupEligibility } from '@/lib/followup-server'
+import { formatTime12h } from '@/lib/time-format'
 
 export const runtime = 'nodejs'
 
@@ -15,13 +18,6 @@ function minutesToHHMM(totalMinutes) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-function formatArabic12h(hhmm) {
-  const [hRaw, mRaw] = String(hhmm || '19:00').split(':').map(Number)
-  const period = hRaw >= 12 ? 'م' : 'ص'
-  const h12 = hRaw % 12 || 12
-  return `${String(h12).padStart(2, '0')}:${String(mRaw || 0).padStart(2, '0')} ${period}`
-}
-
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url)
@@ -31,7 +27,11 @@ export async function GET(request) {
       return Response.json({ error: 'تاريخ غير صالح' }, { status: 400 })
     }
 
-    const { settings } = await loadClinicSettingsFromDB()
+    const [{ settings }, session] = await Promise.all([
+      loadClinicSettingsFromDB(),
+      getPatientSession(),
+    ])
+
     const [y, m, d] = date.split('-').map(Number)
     const dayOfWeek = new Date(y, m - 1, d).getDay()
 
@@ -53,7 +53,9 @@ export async function GET(request) {
         waitingAhead: 0,
         estimatedTime: null,
         estimatedTimeArabic: null,
+        estimatedTimeEn: null,
         isFull: true,
+        followupEligibility: null,
       })
     }
 
@@ -80,12 +82,23 @@ export async function GET(request) {
     const estMinutes = startMinutes + bookedCount * avgMinutes
     const estimatedTime = minutesToHHMM(estMinutes)
 
+    let followupEligibility = null
+    if (session?.authenticated && session.phone) {
+      followupEligibility = await checkFollowupEligibility({
+        patientPhone: session.phone,
+        targetDate: date,
+        settings,
+      })
+    }
+
     return Response.json({
       date,
       isOpen: true,
       isHoliday: false,
       workStart: dayRule.start || '19:00',
       workEnd: dayRule.end || '23:00',
+      workStart12h: formatTime12h(dayRule.start || '19:00', 'ar'),
+      workEnd12h: formatTime12h(dayRule.end || '23:00', 'ar'),
       bookedCount,
       waitingAhead,
       maxDailyBookings,
@@ -93,8 +106,10 @@ export async function GET(request) {
       nextQueueNumber,
       avgMinutesPerPatient: avgMinutes,
       estimatedTime,
-      estimatedTimeArabic: formatArabic12h(estimatedTime),
+      estimatedTimeArabic: formatTime12h(estimatedTime, 'ar'),
+      estimatedTimeEn: formatTime12h(estimatedTime, 'en'),
       isFull,
+      followupEligibility,
     })
   } catch (error) {
     console.error('Queue API error:', error)

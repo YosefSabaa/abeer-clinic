@@ -16,15 +16,22 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
   const contact = settings?.clinic_contact || {}
 
   const currency = rules.currency_ar || 'ج.م'
-  const isFollowup = appointment?.slot_type === (rules.followup_label_ar || 'استشارة')
+  const followupLabel = rules.followup_label_ar || 'متابعة كشف'
+  const isFollowup =
+    appointment?.slot_type === followupLabel ||
+    appointment?.slot_type === 'متابعة كشف' ||
+    appointment?.slot_type === 'استشارة'
   const defaultPrice = isFollowup
     ? Number(rules.followup_price) || 150
     : Number(rules.consultation_price) || 360
 
+  const resolvedSlotLabel =
+    appointment?.slot_type === 'استشارة' ? 'متابعة كشف' : appointment?.slot_type || 'كشف طبي'
+
   const [items, setItems] = useState([
     {
       id: 'item-1',
-      description: `${appointment?.slot_type || 'كشف طبي'} — ${doc.name_ar || 'العيادة'}`,
+      description: `${resolvedSlotLabel} — ${doc.name_ar || 'العيادة'}`,
       qty: 1,
       price: defaultPrice,
     },
@@ -74,7 +81,6 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto">
       <div className="w-full max-w-3xl space-y-4 my-4">
-        {/* Top Editor Bar (hidden on print) */}
         <div className="clinic-card border clinic-border rounded-2xl p-4 space-y-3 no-print">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -101,7 +107,6 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
             </div>
           </div>
 
-          {/* Quick Add Services */}
           <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t clinic-border">
             <span className="text-[11px] clinic-text-muted ms-1">إضافة سريعة:</span>
             {QUICK_SERVICES.map((svc) => (
@@ -123,7 +128,6 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
             </button>
           </div>
 
-          {/* Payment Controls */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label className="block text-[10px] clinic-text-muted mb-1">طريقة الدفع</label>
@@ -163,16 +167,13 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
           </div>
         </div>
 
-        {/* Printable Professional Invoice Sheet */}
         <div
           id="printable-invoice"
           className="bg-white text-slate-900 rounded-3xl overflow-hidden shadow-2xl border border-slate-200"
         >
-          {/* Top Accent Band */}
           <div className="h-2.5 clinic-accent-bg w-full" />
 
           <div className="p-6 sm:p-8 space-y-6">
-            {/* Clinic & Invoice Header */}
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-200 pb-5">
               <div className="flex items-start gap-3.5">
                 <div className="w-14 h-14 rounded-2xl clinic-accent-bg text-white flex items-center justify-center font-alexandria font-bold text-2xl shrink-0">
@@ -216,10 +217,9 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
               </div>
             </div>
 
-            {/* Patient & Booking Info Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
-                <span className="text-[10px] font-bold text-slate-400">بيانات المريض</span>
+                <span className="text-[10px] font-bold text-slate-400">بيانات المريضة</span>
                 <p className="text-sm font-bold text-slate-900">{appointment.patient_name}</p>
                 <p className="text-slate-600" dir="ltr">
                   {appointment.patient_phone}
@@ -247,7 +247,6 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
               </div>
             </div>
 
-            {/* Services Table */}
             <div className="overflow-x-auto rounded-2xl border border-slate-200">
               <table className="w-full text-xs">
                 <thead>
@@ -312,7 +311,6 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
               </table>
             </div>
 
-            {/* Totals + QR Verification */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-5 pt-2">
               <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-3">
                 <QRCodeSVG value={qrData} size={86} className="border border-slate-200 shrink-0" />
@@ -354,7 +352,6 @@ export default function InvoiceModal({ appointment, settings, onClose }) {
               </div>
             </div>
 
-            {/* Signature & Footer */}
             <div className="grid grid-cols-2 gap-6 pt-6 border-t border-slate-200 text-xs text-slate-500">
               <div className="space-y-4">
                 <p className="font-bold text-slate-700">توقيع الاستقبال / المحاسب</p>

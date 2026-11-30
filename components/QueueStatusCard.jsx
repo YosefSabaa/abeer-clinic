@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect } from 'react'
 import { useClinic } from '@/lib/clinic-context'
 
 export default function QueueStatusCard({
@@ -8,21 +9,41 @@ export default function QueueStatusCard({
   loadingQueue,
   visitType,
   setVisitType,
+  patientAccount,
 }) {
   const { settings, locale: ctxLocale } = useClinic()
   const locale = propLocale || ctxLocale
   const rules = settings.booking_rules || {}
 
+  const consultLabelAr = rules.consultation_label_ar || 'كشف'
+  const followupLabelAr = rules.followup_label_ar || 'متابعة كشف'
+  const maxFollowupDays = Number(rules.followup_max_days) || 14
+
   const consultLabel =
-    locale === 'ar' ? rules.consultation_label_ar || 'كشف' : rules.consultation_label_en || 'Consultation'
+    locale === 'ar' ? consultLabelAr : rules.consultation_label_en || 'Consultation'
   const followupLabel =
-    locale === 'ar' ? rules.followup_label_ar || 'استشارة' : rules.followup_label_en || 'Follow-up'
+    locale === 'ar' ? followupLabelAr : rules.followup_label_en || 'Follow-up Visit'
   const currency = locale === 'ar' ? rules.currency_ar || 'ج.م' : rules.currency_en || 'EGP'
+
+  const eligibility = queueInfo?.followupEligibility || null
+  const followupBlocked = Boolean(patientAccount && eligibility && !eligibility.eligible)
+
+  // إذا لم تكن المريضة مؤهلة لمتابعة الكشف، نعيد الاختيار تلقائيًا إلى "كشف"
+  useEffect(() => {
+    if (followupBlocked && visitType === followupLabelAr) {
+      setVisitType(consultLabelAr)
+    }
+  }, [followupBlocked, visitType, followupLabelAr, consultLabelAr, setVisitType])
 
   const percent =
     queueInfo?.maxDailyBookings > 0
       ? Math.min(100, Math.round((queueInfo.bookedCount / queueInfo.maxDailyBookings) * 100))
       : 0
+
+  const estimatedTimeDisplay =
+    locale === 'en'
+      ? queueInfo?.estimatedTimeEn || queueInfo?.estimatedTimeArabic
+      : queueInfo?.estimatedTimeArabic
 
   return (
     <div className="clinic-card rounded-2xl p-4 border clinic-border shadow-card animate-slide-up space-y-4 overflow-hidden">
@@ -77,7 +98,7 @@ export default function QueueStatusCard({
             <div className="clinic-surface border clinic-border rounded-xl p-3 text-center min-w-0">
               <span className="block text-[10px] clinic-text-muted truncate">الوقت التقريبي</span>
               <span className="block text-sm sm:text-base font-alexandria font-bold clinic-text mt-1" dir="ltr">
-                {queueInfo.estimatedTimeArabic}
+                {estimatedTimeDisplay}
               </span>
             </div>
 
@@ -104,14 +125,20 @@ export default function QueueStatusCard({
           </div>
 
           {/* Visit Type Toggle */}
-          <div className="space-y-1.5 pt-1">
-            <span className="block text-[11px] clinic-text-muted">اختر نوع الزيارة</span>
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-[11px] clinic-text-muted">اختر نوع الزيارة</span>
+              <span className="text-[10px] clinic-text-muted">
+                متابعة الكشف بحد أقصى {maxFollowupDays} يومًا (أسبوعين) من آخر كشف
+              </span>
+            </div>
+
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setVisitType(rules.consultation_label_ar || 'كشف')}
+                onClick={() => setVisitType(consultLabelAr)}
                 className={`p-3 rounded-xl border text-xs font-bold transition flex items-center justify-between gap-2 ${
-                  visitType === (rules.consultation_label_ar || 'كشف')
+                  visitType === consultLabelAr
                     ? 'clinic-accent-bg border-transparent text-white shadow-glow'
                     : 'clinic-surface clinic-border clinic-text-secondary clinic-accent-hover'
                 }`}
@@ -124,11 +151,14 @@ export default function QueueStatusCard({
 
               <button
                 type="button"
-                onClick={() => setVisitType(rules.followup_label_ar || 'استشارة')}
+                disabled={followupBlocked}
+                onClick={() => !followupBlocked && setVisitType(followupLabelAr)}
                 className={`p-3 rounded-xl border text-xs font-bold transition flex items-center justify-between gap-2 ${
-                  visitType === (rules.followup_label_ar || 'استشارة')
-                    ? 'clinic-accent-bg border-transparent text-white shadow-glow'
-                    : 'clinic-surface clinic-border clinic-text-secondary clinic-accent-hover'
+                  followupBlocked
+                    ? 'clinic-main clinic-border opacity-45 cursor-not-allowed clinic-text-muted'
+                    : visitType === followupLabelAr
+                      ? 'clinic-accent-bg border-transparent text-white shadow-glow'
+                      : 'clinic-surface clinic-border clinic-text-secondary clinic-accent-hover'
                 }`}
               >
                 <span>{followupLabel}</span>
@@ -137,6 +167,20 @@ export default function QueueStatusCard({
                 </span>
               </button>
             </div>
+
+            {patientAccount && eligibility && (
+              <div
+                className={`rounded-xl px-3 py-2 text-[11px] border ${
+                  eligibility.eligible
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                    : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                }`}
+              >
+                {eligibility.eligible
+                  ? `✓ مؤهلة لحجز «${followupLabel}» (آخر كشف بتاريخ ${eligibility.lastExamDate} — متاحة حتى ${eligibility.eligibleUntil}).`
+                  : eligibility.reason}
+              </div>
+            )}
           </div>
         </>
       )}

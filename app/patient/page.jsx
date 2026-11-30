@@ -7,14 +7,12 @@ import Header from '@/components/Header'
 import BottomNav from '@/components/BottomNav'
 import Footer from '@/components/Footer'
 import BookingTicketModal from '@/components/BookingTicketModal'
-import { loginPatientByPhone, normalizePhone } from '@/lib/booking'
+import PatientAuthCard from '@/components/PatientAuthCard'
+import { formatTime12h } from '@/lib/time-format'
 
 export default function PatientPortalPage() {
   const { settings, locale, setLocale, mounted } = useClinic()
-  const [phoneInput, setPhoneInput] = useState('')
-  const [nameInput, setNameInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
   const [sessionData, setSessionData] = useState(null)
   const [activeTab, setActiveTab] = useState('records')
   const [consultationsList, setConsultationsList] = useState([])
@@ -30,52 +28,38 @@ export default function PatientPortalPage() {
       ? doc.name_ar || 'دكتورة عبير الدالي'
       : doc.name_en || 'Dr. Abeer El-Dali'
 
-  const fetchPatientData = useCallback(async (rawPhone, optionalName = '') => {
-    const clean = normalizePhone(rawPhone)
-    if (!clean) {
-      setError('يرجى إدخال رقم الهاتف')
-      return
-    }
+  const loadSession = useCallback(async () => {
     setLoading(true)
-    setError('')
     try {
-      const result = await loginPatientByPhone(clean, optionalName)
-      localStorage.setItem('patient_phone', clean)
-      if (result.patient?.name) {
-        localStorage.setItem('patient_name', result.patient.name)
+      const res = await fetch('/api/patient/me', { cache: 'no-store' })
+      const data = await res.json()
+      if (data?.authenticated && data.patient) {
+        setSessionData({
+          patient: data.patient,
+          appointments: data.appointments || [],
+          medicalRecords: data.medicalRecords || [],
+          followupEligibility: data.followupEligibility || null,
+        })
+        setConsultationsList(data.consultations || [])
+      } else {
+        setSessionData(null)
+        setConsultationsList([])
       }
-      setSessionData(result)
-      fetch(`/api/consultations?phone=${encodeURIComponent(clean)}`, { cache: 'no-store' })
-        .then((r) => r.json())
-        .then((d) => setConsultationsList(d?.consultations || []))
-        .catch(() => setConsultationsList([]))
-    } catch (err) {
-      setError(err.message || 'حدث خطأ أثناء تحميل الملف الطبي')
+    } catch {
+      setSessionData(null)
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }, [])
 
   useEffect(() => {
-    const savedPhone = localStorage.getItem('patient_phone')
-    const savedName = localStorage.getItem('patient_name') || ''
-    if (savedPhone) {
-      setPhoneInput(savedPhone)
-      fetchPatientData(savedPhone, savedName)
-    }
-  }, [fetchPatientData])
+    loadSession()
+  }, [loadSession])
 
-  const handleLoginSubmit = (e) => {
-    e.preventDefault()
-    fetchPatientData(phoneInput, nameInput)
-  }
-
-  const handleLogout = () => {
-    localStorage.removeItem('patient_phone')
-    localStorage.removeItem('patient_name')
+  const handleLogout = async () => {
+    await fetch('/api/patient/logout', { method: 'POST' })
     setSessionData(null)
-    setPhoneInput('')
-    setNameInput('')
-    setError('')
+    setConsultationsList([])
   }
 
   const upcomingAppointment = useMemo(() => {
@@ -89,19 +73,24 @@ export default function PatientPortalPage() {
   }, [sessionData])
 
   const openTicketForApt = (apt) => {
-    const isFollowup = apt.slot_type === (rules.followup_label_ar || 'استشارة')
+    const followupLabel = rules.followup_label_ar || 'متابعة كشف'
+    const isFollowup = apt.slot_type === followupLabel || apt.slot_type === 'متابعة كشف' || apt.slot_type === 'استشارة'
     const price = isFollowup ? rules.followup_price || 150 : rules.consultation_price || 360
+    const time12h = formatTime12h(apt.appointment_time, locale)
+
     setActiveTicket({
       id: apt.id,
-      bookingCode: apt.booking_code || `CL-${String(apt.appointment_date).replace(/-/g, '')}-${String(apt.queue_number || 1).padStart(3, '0')}`,
+      bookingCode:
+        apt.booking_code ||
+        `CL-${String(apt.appointment_date).replace(/-/g, '')}-${String(apt.queue_number || 1).padStart(3, '0')}`,
       queueNumber: apt.queue_number || 1,
       waitingAhead: Math.max(0, (apt.queue_number || 1) - 1),
       date: apt.appointment_date,
       estimatedTime: String(apt.appointment_time || '').slice(0, 5),
-      estimatedTimeArabic: String(apt.appointment_time || '').slice(0, 5),
+      estimatedTimeArabic: time12h,
       patientName: apt.patient_name || sessionData?.patient?.name,
       patientPhone: apt.patient_phone || sessionData?.patient?.phone,
-      visitType: apt.slot_type || 'كشف',
+      visitType: apt.slot_type === 'استشارة' ? 'متابعة كشف' : apt.slot_type || 'كشف',
       priceLabel: `${price} ${rules.currency_ar || 'ج.م'}`,
       doctorName,
       clinicName: contact.clinic_name_ar || doctorName,
@@ -133,7 +122,7 @@ export default function PatientPortalPage() {
     }
   }
 
-  if (!mounted) {
+  if (!mounted || loading) {
     return (
       <div className="min-h-screen clinic-main flex items-center justify-center">
         <div className="w-8 h-8 border-2 clinic-spinner rounded-full animate-spin" />
@@ -167,7 +156,7 @@ export default function PatientPortalPage() {
               </div>
             </div>
             <div className="text-xs space-y-1">
-              <p><strong>المريض:</strong> {sessionData?.patient?.name}</p>
+              <p><strong>المريضة:</strong> {sessionData?.patient?.name}</p>
               <p><strong>التشخيص:</strong> {printingRec.diagnosis}</p>
             </div>
             <div className="border border-slate-200 rounded-2xl p-4 space-y-2">
@@ -183,65 +172,7 @@ export default function PatientPortalPage() {
         )}
 
         {!sessionData ? (
-          <div className="max-w-md mx-auto clinic-card rounded-3xl p-6 sm:p-7 border clinic-border shadow-card animate-fade-in space-y-5">
-            <div className="text-center space-y-2">
-              <div className="w-16 h-16 rounded-2xl clinic-accent-bg flex items-center justify-center text-white mx-auto shadow-glow">
-                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-              </div>
-              <h1 className="text-xl font-alexandria font-bold clinic-text">ملفي الطبي</h1>
-              <p className="text-xs clinic-text-muted leading-relaxed">
-                أدخل رقم هاتفك مباشرة لمشاهدة أدوارك المحجوزة، تذكرة QR، والروشتات الطبية مع {doctorName}
-              </p>
-            </div>
-
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs clinic-text-muted mb-1.5">رقم الهاتف *</label>
-                <div className="flex gap-2 min-w-0" dir="ltr">
-                  <span className="clinic-surface border clinic-border rounded-xl px-3 text-xs clinic-text-muted flex items-center shrink-0">
-                    EG +20
-                  </span>
-                  <input
-                    type="tel"
-                    required
-                    value={phoneInput}
-                    onChange={(e) => setPhoneInput(e.target.value)}
-                    placeholder="010XXXXXXXX"
-                    className="flex-1 min-w-0 w-full clinic-surface border clinic-border rounded-xl p-3 clinic-text text-sm outline-none transition"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs clinic-text-muted mb-1.5">
-                  الاسم (اختياري للمريض الجديد)
-                </label>
-                <input
-                  type="text"
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="الاسم بالكامل"
-                  className="w-full clinic-surface border clinic-border rounded-xl p-3 clinic-text text-sm outline-none transition"
-                />
-              </div>
-
-              {error && (
-                <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-400 text-xs">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full clinic-accent-bg text-white py-3.5 rounded-xl font-bold text-sm hover:opacity-90 active:scale-[0.98] transition disabled:opacity-50 shadow-glow"
-              >
-                {loading ? 'جاري فتح الملف...' : 'دخول إلى ملفي الطبي'}
-              </button>
-            </form>
-          </div>
+          <PatientAuthCard doctorName={doctorName} onAuthSuccess={() => loadSession()} />
         ) : (
           <div className="space-y-5 animate-fade-in no-print">
             {/* Patient Hero Card */}
@@ -259,15 +190,22 @@ export default function PatientPortalPage() {
                       {sessionData.patient?.phone}
                     </p>
                     <div className="flex flex-wrap gap-2 mt-2 text-[11px]">
-                      {sessionData.patient?.age && (
+                      {sessionData.patient?.age !== null && sessionData.patient?.age !== undefined && (
                         <span className="clinic-surface px-2.5 py-0.5 rounded-full border clinic-border clinic-text-secondary">
-                          السن: {sessionData.patient.age}{' '}
-                          {sessionData.patient.age_unit === 'months' ? 'شهر' : 'سنة'}
+                          العمر: {sessionData.patient.age} سنة
                         </span>
                       )}
                       {sessionData.patient?.marital_status && (
                         <span className="clinic-surface px-2.5 py-0.5 rounded-full border clinic-border clinic-text-secondary">
-                          {sessionData.patient.marital_status === 'married' ? 'مدام' : 'آنسة'}
+                          {sessionData.patient.marital_status === 'married' ? 'متزوجة' : 'آنسة'}
+                        </span>
+                      )}
+                      {sessionData.patient?.national_id && (
+                        <span
+                          className="clinic-surface px-2.5 py-0.5 rounded-full border clinic-border clinic-text-muted font-mono"
+                          dir="ltr"
+                        >
+                          الرقم القومي: {sessionData.patient.national_id.slice(0, 4)}••••••{sessionData.patient.national_id.slice(-4)}
                         </span>
                       )}
                     </div>
@@ -283,7 +221,7 @@ export default function PatientPortalPage() {
                   </Link>
                   <button
                     type="button"
-                    onClick={() => fetchPatientData(sessionData.patient.phone)}
+                    onClick={loadSession}
                     className="clinic-surface border clinic-border clinic-accent-hover px-3.5 py-2.5 rounded-xl text-xs font-bold transition"
                   >
                     تحديث
@@ -293,10 +231,19 @@ export default function PatientPortalPage() {
                     onClick={handleLogout}
                     className="bg-red-500/15 hover:bg-red-500/25 text-red-400 px-3.5 py-2.5 rounded-xl text-xs font-bold transition"
                   >
-                    تغيير الرقم
+                    تسجيل الخروج
                   </button>
                 </div>
               </div>
+
+              {/* Follow-up Eligibility Status Strip */}
+              {sessionData.followupEligibility?.eligible && (
+                <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400">
+                  ✓ يمكنك حجز <strong>متابعة كشف</strong> حتى تاريخ{' '}
+                  <strong dir="ltr">{sessionData.followupEligibility.eligibleUntil}</strong> (خلال أسبوعين من آخر كشف بتاريخ{' '}
+                  <span dir="ltr">{sessionData.followupEligibility.lastExamDate}</span>).
+                </div>
+              )}
 
               {/* Quick Stats Strip */}
               <div className="grid grid-cols-3 gap-2.5 pt-2 border-t clinic-border">
@@ -347,7 +294,7 @@ export default function PatientPortalPage() {
                       • {upcomingAppointment.appointment_date}
                     </span>
                     <span className="text-xs clinic-surface px-2 py-0.5 rounded-lg" dir="ltr">
-                      {String(upcomingAppointment.appointment_time || '').slice(0, 5)}
+                      {formatTime12h(upcomingAppointment.appointment_time, locale)}
                     </span>
                   </div>
                   {upcomingAppointment.booking_code && (
@@ -410,7 +357,7 @@ export default function PatientPortalPage() {
                   <div className="clinic-card rounded-3xl p-10 border clinic-border text-center space-y-2">
                     <p className="text-sm clinic-text font-bold">لا توجد استشارات مرسلة بعد</p>
                     <p className="text-xs clinic-text-muted">
-                      يمكنك إرسال استشارة من أيقونة «اطلب استشارة» في صفحة الحجز وسيظهر رد الدكتورة هنا.
+                      يمكنك إرسال استفسار من أيقونة «اطلب استشارة» في صفحة الحجز وسيظهر رد الدكتورة هنا.
                     </p>
                   </div>
                 ) : (
@@ -418,11 +365,13 @@ export default function PatientPortalPage() {
                     <div key={c.id} className="clinic-card rounded-3xl p-5 border clinic-border shadow-card space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b clinic-border pb-2.5">
                         <span className="font-bold text-xs clinic-text">{c.subject || 'استشارة طبية'}</span>
-                        <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold ${
-                          c.status === 'replied'
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : 'bg-amber-500/15 text-amber-300'
-                        }`}>
+                        <span
+                          className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold ${
+                            c.status === 'replied'
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-amber-500/15 text-amber-300'
+                          }`}
+                        >
                           {c.status === 'replied' ? '✓ تم الرد من الدكتورة' : '◷ بانتظار رد الدكتورة'}
                         </span>
                       </div>
@@ -531,7 +480,7 @@ export default function PatientPortalPage() {
               <div className="space-y-3">
                 {sessionData.appointments.length === 0 ? (
                   <div className="clinic-card rounded-3xl p-10 border clinic-border text-center space-y-3">
-                    <p className="text-sm clinic-text font-bold">لا توجد حجوزات مسجلة لهذا الرقم</p>
+                    <p className="text-sm clinic-text font-bold">لا توجد حجوزات مسجلة لهذا الحساب</p>
                     <Link
                       href="/booking"
                       className="inline-block clinic-accent-bg text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-glow"
@@ -559,7 +508,7 @@ export default function PatientPortalPage() {
                             className="text-xs clinic-accent-text clinic-surface px-2 py-0.5 rounded-lg"
                             dir="ltr"
                           >
-                            {String(apt.appointment_time || '').slice(0, 5)}
+                            {formatTime12h(apt.appointment_time, locale)}
                           </span>
                           {apt.booking_code && (
                             <span
@@ -571,7 +520,7 @@ export default function PatientPortalPage() {
                           )}
                         </div>
                         <p className="text-xs clinic-text-muted">
-                          نوع الزيارة: {apt.slot_type || 'كشف'} • الاسم المسجل: {apt.patient_name}
+                          نوع الزيارة: {apt.slot_type === 'استشارة' ? 'متابعة كشف' : apt.slot_type || 'كشف'} • الاسم المسجل: {apt.patient_name}
                         </p>
                       </div>
 

@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
+import { formatDateTime12h } from '@/lib/time-format'
 
 function getMessageStatus(status) {
   const statuses = {
@@ -147,7 +148,6 @@ function WhatsAppInboxInner() {
       .finally(() => setLoading(false))
   }, [loadConversations])
 
-  // فتح محادثة المريض تلقائيًا عند القدوم من زر واتساب بجوار كارت المريض
   useEffect(() => {
     if (!authenticated || !targetPhone || autoOpenedRef.current) return
     autoOpenedRef.current = true
@@ -228,7 +228,7 @@ function WhatsAppInboxInner() {
   return (
     <main dir="rtl" className="min-h-screen clinic-main p-3 md:p-6">
       <div className="max-w-7xl mx-auto space-y-4">
-        <header className="flex items-center justify-between gap-2">
+        <header className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-xl sm:text-2xl font-alexandria font-bold clinic-text">
               واتساب العيادة
@@ -237,12 +237,20 @@ function WhatsAppInboxInner() {
               إدارة محادثات المرضى ومتابعة حالة تسليم الرسائل داخل لوحة التحكم
             </p>
           </div>
-          <Link
-            href="/admin"
-            className="clinic-card border clinic-border hover:clinic-surface px-4 py-2 rounded-xl text-xs font-bold shrink-0"
-          >
-            ← العودة للوحة التحكم
-          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/admin/whatsapp/templates"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition"
+            >
+              📤 إرسال رسالة عبر القالب
+            </Link>
+            <Link
+              href="/admin"
+              className="clinic-card border clinic-border hover:clinic-surface px-4 py-2 rounded-xl text-xs font-bold"
+            >
+              ← العودة للوحة التحكم
+            </Link>
+          </div>
         </header>
 
         {error && (
@@ -325,7 +333,7 @@ function WhatsAppInboxInner() {
                       >
                         <p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p>
                         <div className="mt-1.5 text-[10px] opacity-60">
-                          {new Date(message.created_at).toLocaleString('ar-EG')}
+                          {formatDateTime12h(message.created_at, 'ar')}
                         </div>
                         {message.direction === 'outgoing' && <MessageStatus message={message} />}
                       </div>

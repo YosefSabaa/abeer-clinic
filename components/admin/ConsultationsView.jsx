@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
+import { formatDateTime12h } from '@/lib/time-format'
 
 export default function ConsultationsView({
   consultations = [],
@@ -60,7 +61,7 @@ export default function ConsultationsView({
             {locale === 'ar' ? 'طلبات الاستشارات والرد عليها' : 'Patient Consultations'}
           </h1>
           <p className="text-xs clinic-text-muted mt-0.5">
-            استفسارات المرضى المرسلة من صفحة الحجز — يظهر ردك تلقائيًا في «ملفي الطبي» للمريض.
+            استفسارات المرضى المرسلة من صفحة الحجز — يظهر ردك تلقائيًا في «ملفي الطبي» للمريضة.
           </p>
         </div>
 
@@ -89,7 +90,6 @@ export default function ConsultationsView({
         </div>
       )}
 
-      {/* Filter Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'pending', label: `بانتظار الرد (${stats.pending})` },
@@ -111,13 +111,12 @@ export default function ConsultationsView({
         ))}
       </div>
 
-      {/* Consultations List */}
       <div className="space-y-4">
         {filtered.length === 0 ? (
           <div className="clinic-card border clinic-border rounded-2xl p-10 text-center space-y-1.5">
             <p className="text-sm font-bold clinic-text">لا توجد استشارات في هذا القسم حاليًا</p>
             <p className="text-xs clinic-text-muted">
-              ستظهر هنا أي استشارة يرسلها المرضى من أيقونة «اطلب استشارة» في شاشة الحجز.
+              ستظهر هنا أي استشارة ترسلها المريضات من أيقونة «اطلب استشارة» في شاشة الحجز.
             </p>
           </div>
         ) : (
@@ -156,7 +155,7 @@ export default function ConsultationsView({
                       </span>
                     </div>
                     <p className="text-[11px] clinic-text-muted">
-                      {new Date(item.created_at).toLocaleString('ar-EG')}
+                      {formatDateTime12h(item.created_at, locale)}
                     </p>
                   </div>
 
@@ -190,15 +189,13 @@ export default function ConsultationsView({
                   </div>
                 </div>
 
-                {/* Patient Question */}
                 <div className="clinic-main border clinic-border rounded-xl p-3.5 space-y-1">
-                  <span className="text-[10px] font-bold clinic-text-muted">سؤال المريض:</span>
+                  <span className="text-[10px] font-bold clinic-text-muted">سؤال المريضة:</span>
                   <p className="text-xs sm:text-sm clinic-text whitespace-pre-line leading-relaxed">
                     {item.question}
                   </p>
                 </div>
 
-                {/* Doctor Reply Box */}
                 <div className="space-y-2">
                   <label className="block text-[11px] font-bold clinic-accent-text">
                     رد الدكتورة:
@@ -215,7 +212,7 @@ export default function ConsultationsView({
                   <div className="flex items-center justify-between gap-2">
                     {item.replied_at ? (
                       <span className="text-[10px] clinic-text-muted">
-                        آخر رد: {new Date(item.replied_at).toLocaleString('ar-EG')}
+                        آخر رد: {formatDateTime12h(item.replied_at, locale)}
                       </span>
                     ) : (
                       <span />
@@ -230,7 +227,7 @@ export default function ConsultationsView({
                         ? 'جاري الحفظ...'
                         : isReplied
                           ? 'تحديث الرد'
-                          : 'إرسال الرد للمريض'}
+                          : 'إرسال الرد للمريضة'}
                     </button>
                   </div>
                 </div>

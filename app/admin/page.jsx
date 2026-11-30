@@ -10,6 +10,7 @@ import {
   createManualAppointment,
   addMedicalRecord,
   deleteMedicalRecord,
+  normalizePhone,
 } from '@/lib/booking'
 import AdminShell from '@/components/admin/AdminShell'
 import TodayView from '@/components/admin/TodayView'
@@ -47,7 +48,7 @@ export default function AdminDashboardPage() {
 
   const showToast = useCallback((text, type = 'success') => {
     setToast({ text, type })
-    setTimeout(() => setToast(null), 3500)
+    setTimeout(() => setToast(null), 4500)
   }, [])
 
   const loadAllAdminData = useCallback(async () => {
@@ -87,6 +88,21 @@ export default function AdminDashboardPage() {
       .catch(() => setSessionInfo(null))
       .finally(() => setCheckingSession(false))
   }, [loadAllAdminData])
+
+  // عند فتح ملف مريضة من أي شاشة، نبحث عن سجلها الكامل بالهاتف الموحد
+  const handleOpenMedicalFile = useCallback(
+    (patientRef) => {
+      if (!patientRef) return
+      const cleanPhone = normalizePhone(patientRef.phone)
+      const fullPatient = data.patients.find((p) => normalizePhone(p.phone) === cleanPhone)
+      setSelectedPatient(
+        fullPatient
+          ? { ...fullPatient, phone: cleanPhone }
+          : { ...patientRef, phone: cleanPhone }
+      )
+    },
+    [data.patients]
+  )
 
   const handleLogin = async (e) => {
     e.preventDefault()
@@ -154,26 +170,37 @@ export default function AdminDashboardPage() {
       await loadAllAdminData()
     } catch (err) {
       showToast(err.message, 'error')
+      throw err
     }
   }
 
   const handleSavePatient = async (payload) => {
     try {
       await upsertPatientAdmin(payload)
-      showToast('تم حفظ بيانات المريض')
+      showToast('تم حفظ بيانات المريضة')
       await loadAllAdminData()
     } catch (err) {
       showToast(err.message, 'error')
+      throw err
     }
   }
 
+  // إرجاع السجل المحفوظ وتحديث الحالة فورًا، وإظهار الخطأ للمودال إذا فشل الحفظ
   const handleAddRecord = async (payload) => {
     try {
-      await addMedicalRecord(payload)
-      showToast('تم حفظ الكشف والروشتة في سجل المريض')
+      const created = await addMedicalRecord(payload)
+      if (created) {
+        setData((prev) => ({
+          ...prev,
+          medicalRecords: [created, ...(prev.medicalRecords || [])],
+        }))
+      }
+      showToast('تم حفظ الكشف والروشتة في سجل المريضة بنجاح')
       await loadAllAdminData()
+      return created
     } catch (err) {
-      showToast(err.message, 'error')
+      showToast(err.message || 'تعذر حفظ الكشف في قاعدة البيانات', 'error')
+      throw err
     }
   }
 
@@ -186,7 +213,7 @@ export default function AdminDashboardPage() {
       })
       const result = await res.json()
       if (!res.ok) throw new Error(result.error || 'فشل إرسال الرد')
-      showToast('تم إرسال الرد للمريض بنجاح')
+      showToast('تم إرسال الرد للمريضة بنجاح')
       await loadAllAdminData()
     } catch (err) {
       showToast(err.message, 'error')
@@ -219,7 +246,7 @@ export default function AdminDashboardPage() {
   const todayCount = useMemo(() => {
     const todayStr = format(new Date(), 'yyyy-MM-dd')
     return data.appointments.filter(
-      (a) => a.appointment_date === todayStr && a.status === 'confirmed'
+      (a) => String(a.appointment_date || '').slice(0, 10) === todayStr && a.status === 'confirmed'
     ).length
   }, [data.appointments])
 
@@ -306,7 +333,7 @@ export default function AdminDashboardPage() {
     <>
       {toast && (
         <div
-          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg border no-print ${
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg border no-print ${
             toast.type === 'error'
               ? 'bg-red-950 text-red-200 border-red-700'
               : 'bg-emerald-950 text-emerald-200 border-emerald-700'
@@ -335,7 +362,7 @@ export default function AdminDashboardPage() {
             settings={effectiveSettings}
             locale={locale}
             onStatusChange={handleStatusChange}
-            onOpenMedicalFile={setSelectedPatient}
+            onOpenMedicalFile={handleOpenMedicalFile}
             onOpenInvoice={setInvoiceAppointment}
             onCreateManualAppointment={handleCreateManual}
             onRefresh={loadAllAdminData}
@@ -349,7 +376,7 @@ export default function AdminDashboardPage() {
             settings={effectiveSettings}
             locale={locale}
             onStatusChange={handleStatusChange}
-            onOpenMedicalFile={setSelectedPatient}
+            onOpenMedicalFile={handleOpenMedicalFile}
             onOpenInvoice={setInvoiceAppointment}
             onCreateManualAppointment={handleCreateManual}
           />
@@ -362,7 +389,7 @@ export default function AdminDashboardPage() {
             medicalRecords={data.medicalRecords}
             locale={locale}
             onSavePatient={handleSavePatient}
-            onOpenMedicalFile={setSelectedPatient}
+            onOpenMedicalFile={handleOpenMedicalFile}
           />
         )}
 
@@ -373,7 +400,7 @@ export default function AdminDashboardPage() {
             settings={effectiveSettings}
             locale={locale}
             onDeleteRecord={handleDeleteRecord}
-            onOpenMedicalFile={setSelectedPatient}
+            onOpenMedicalFile={handleOpenMedicalFile}
           />
         )}
 
@@ -384,7 +411,7 @@ export default function AdminDashboardPage() {
             locale={locale}
             onReply={handleReplyConsultation}
             onDelete={handleDeleteConsultation}
-            onOpenMedicalFile={setSelectedPatient}
+            onOpenMedicalFile={handleOpenMedicalFile}
             onRefresh={loadAllAdminData}
             loading={loading}
           />

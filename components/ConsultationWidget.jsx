@@ -27,13 +27,19 @@ export default function ConsultationWidget() {
 
   useEffect(() => {
     if (!open) return
-    const savedName = localStorage.getItem('patient_name') || ''
-    const savedPhone = localStorage.getItem('patient_phone') || ''
-    setForm((prev) => ({
-      ...prev,
-      patient_name: prev.patient_name || savedName,
-      patient_phone: prev.patient_phone || savedPhone,
-    }))
+    fetch('/api/patient/me', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authenticated && data.patient) {
+          setForm((prev) => ({
+            ...prev,
+            patient_name: prev.patient_name || data.patient.name || '',
+            patient_phone: prev.patient_phone || data.patient.phone || '',
+            age: prev.age || (data.patient.age ? String(data.patient.age) : ''),
+          }))
+        }
+      })
+      .catch(() => {})
   }, [open])
 
   const doctorName =
@@ -54,8 +60,6 @@ export default function ConsultationWidget() {
       const result = await res.json()
       if (!res.ok) throw new Error(result.error || 'تعذر إرسال الاستشارة')
 
-      localStorage.setItem('patient_name', form.patient_name.trim())
-      localStorage.setItem('patient_phone', form.patient_phone.trim())
       setSent(true)
       setForm((prev) => ({ ...prev, question: '' }))
     } catch (err) {
@@ -67,7 +71,6 @@ export default function ConsultationWidget() {
 
   return (
     <>
-      {/* Floating Consultation Icon Button on Booking Screen */}
       <button
         type="button"
         onClick={() => {
@@ -90,7 +93,6 @@ export default function ConsultationWidget() {
         </span>
       </button>
 
-      {/* Consultation Request Modal */}
       {open && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="clinic-card border clinic-border rounded-3xl max-w-md w-full overflow-hidden shadow-2xl animate-slide-up">
@@ -168,7 +170,7 @@ export default function ConsultationWidget() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] clinic-text-muted mb-1">السن</label>
+                      <label className="block text-[11px] clinic-text-muted mb-1">العمر</label>
                       <input
                         type="number"
                         min="1"

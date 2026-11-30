@@ -1,10 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-
 import { useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { ar, enUS } from 'date-fns/locale'
+import { formatTime12h } from '@/lib/time-format'
 
 export default function TodayView({
   appointments = [],
@@ -31,7 +31,7 @@ export default function TodayView({
 
   const todayAppointments = useMemo(() => {
     return appointments
-      .filter((a) => a.appointment_date === todayStr)
+      .filter((a) => String(a.appointment_date || '').slice(0, 10) === todayStr)
       .sort((a, b) => (Number(a.queue_number) || 999) - (Number(b.queue_number) || 999))
   }, [appointments, todayStr])
 
@@ -65,6 +65,8 @@ export default function TodayView({
         visitType: settings?.booking_rules?.consultation_label_ar || 'كشف',
       })
       setShowManualForm(false)
+    } catch {
+      // يتم عرض رسالة الخطأ عبر Toast
     } finally {
       setSubmitting(false)
     }
@@ -131,7 +133,7 @@ export default function TodayView({
           <h2 className="text-sm font-bold clinic-accent-text">تسجيل حضور مباشر في الدور</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] clinic-text-muted mb-1">اسم المريض *</label>
+              <label className="block text-[11px] clinic-text-muted mb-1">اسم المريضة *</label>
               <input
                 type="text"
                 required
@@ -163,8 +165,8 @@ export default function TodayView({
                 <option value={settings?.booking_rules?.consultation_label_ar || 'كشف'}>
                   {settings?.booking_rules?.consultation_label_ar || 'كشف'}
                 </option>
-                <option value={settings?.booking_rules?.followup_label_ar || 'استشارة'}>
-                  {settings?.booking_rules?.followup_label_ar || 'استشارة'}
+                <option value={settings?.booking_rules?.followup_label_ar || 'متابعة كشف'}>
+                  {settings?.booking_rules?.followup_label_ar || 'متابعة كشف'}
                 </option>
               </select>
             </div>
@@ -225,12 +227,12 @@ export default function TodayView({
               className="clinic-card border clinic-border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 clinic-accent-hover transition"
             >
               <div className="flex items-start gap-3.5 min-w-0">
-                <div className="w-14 h-14 rounded-xl clinic-surface border clinic-border flex flex-col items-center justify-center shrink-0">
+                <div className="w-16 h-14 rounded-xl clinic-surface border clinic-border flex flex-col items-center justify-center shrink-0 px-1">
                   <span className="text-sm font-alexandria font-bold clinic-accent-text">
                     #{apt.queue_number || idx + 1}
                   </span>
-                  <span className="text-[10px] clinic-text-muted" dir="ltr">
-                    {String(apt.appointment_time || '').slice(0, 5)}
+                  <span className="text-[10px] clinic-text-muted whitespace-nowrap" dir="ltr">
+                    {formatTime12h(apt.appointment_time, locale)}
                   </span>
                 </div>
 
@@ -241,12 +243,15 @@ export default function TodayView({
                       {apt.patient_phone}
                     </span>
                     {apt.booking_code && (
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-lg clinic-surface border clinic-border clinic-text-muted" dir="ltr">
+                      <span
+                        className="text-[10px] font-mono px-2 py-0.5 rounded-lg clinic-surface border clinic-border clinic-text-muted"
+                        dir="ltr"
+                      >
                         {apt.booking_code}
                       </span>
                     )}
                     <span className="text-[10px] px-2 py-0.5 rounded-full clinic-surface border clinic-border clinic-text-secondary">
-                      {apt.slot_type || 'كشف'}
+                      {apt.slot_type === 'استشارة' ? 'متابعة كشف' : apt.slot_type || 'كشف'}
                     </span>
                     <span
                       className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
@@ -273,7 +278,10 @@ export default function TodayView({
                             key={k}
                             className="text-[10px] px-2 py-0.5 rounded-lg clinic-surface clinic-text-muted"
                           >
-                            {k}: <strong className="clinic-text">{String(v)}</strong>
+                            {k}:{' '}
+                            <strong className="clinic-text">
+                              {v === 'married' ? 'متزوجة' : v === 'single' ? 'آنسة' : String(v)}
+                            </strong>
                           </span>
                         ) : null
                       )}

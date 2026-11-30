@@ -14,6 +14,7 @@ import {
 } from 'date-fns'
 import { ar, enUS } from 'date-fns/locale'
 import { useClinic } from '@/lib/clinic-context'
+import { formatTimeRange12h } from '@/lib/time-format'
 
 export default function WeeklyCalendar({
   locale: propLocale,
@@ -118,8 +119,8 @@ export default function WeeklyCalendar({
           <span>
             {locale === 'ar' ? 'مواعيد العيادة يوم ' : 'Clinic hours on '}
             {format(selectedDate, 'EEEE', { locale: dateLocale })}:{' '}
-            <strong className="clinic-text" dir="ltr">
-              {selectedInfo.rule.start} - {selectedInfo.rule.end}
+            <strong className="clinic-text">
+              {formatTimeRange12h(selectedInfo.rule.start, selectedInfo.rule.end, locale)}
             </strong>
           </span>
         </div>
