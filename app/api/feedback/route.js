@@ -21,11 +21,18 @@ export async function GET(request) {
       return Response.json({ error: 'لم يتم العثور على هذا الحجز' }, { status: 404 })
     }
 
-    const { data: existingFeedback } = await supabaseAdmin
+    const { data: existingFeedback, error: fbErr } = await supabaseAdmin
       .from('patient_feedback')
       .select('*')
       .eq('booking_code', code)
       .maybeSingle()
+
+    if (fbErr && /patient_feedback/i.test(fbErr.message || '')) {
+      return Response.json(
+        { error: 'جدول patient_feedback غير منشأ بعد في Supabase. يرجى تشغيل كود SQL الخاص به.' },
+        { status: 500 }
+      )
+    }
 
     return Response.json({
       appointment,
@@ -62,28 +69,40 @@ export async function POST(request) {
       return Response.json({ error: 'الحجز غير موجود' }, { status: 404 })
     }
 
-    const { data, error } = await supabaseAdmin
+    const payload = {
+      appointment_id: appointment.id,
+      booking_code: bookingCode,
+      patient_name: appointment.patient_name,
+      patient_phone: appointment.patient_phone,
+      rating,
+      doctor_care_rating: doctorCareRating,
+      waiting_time_rating: waitingTimeRating,
+      cleanliness_rating: cleanlinessRating,
+      comment: comment || null,
+    }
+
+    let { data, error } = await supabaseAdmin
       .from('patient_feedback')
-      .upsert(
-        {
-          appointment_id: appointment.id,
-          booking_code: bookingCode,
-          patient_name: appointment.patient_name,
-          patient_phone: appointment.patient_phone,
-          rating,
-          doctor_care_rating: doctorCareRating,
-          waiting_time_rating: waitingTimeRating,
-          cleanliness_rating: cleanlinessRating,
-          comment: comment || null,
-        },
-        { onConflict: 'booking_code' }
-      )
+      .upsert(payload, { onConflict: 'booking_code' })
       .select('*')
       .single()
 
+    if (error && /appointment_id|uuid|bigint/i.test(error.message || '')) {
+      const retry = await supabaseAdmin
+        .from('patient_feedback')
+        .upsert({ ...payload, appointment_id: null }, { onConflict: 'booking_code' })
+        .select('*')
+        .single()
+      data = retry.data
+      error = retry.error
+    }
+
     if (error) {
       console.error('Feedback insert error:', error)
-      return Response.json({ error: 'تعذر حفظ التقييم' }, { status: 500 })
+      return Response.json(
+        { error: `تعذر حفظ التقييم: ${error.message}` },
+        { status: 500 }
+      )
     }
 
     return Response.json({
@@ -93,6 +112,6 @@ export async function POST(request) {
     })
   } catch (error) {
     console.error('Feedback POST error:', error)
-    return Response.json({ error: 'حدث خطأ أثناء حفظ التقييم' }, { status: 500 })
+    return Response.json({ error: `حدث خطأ أثناء حفظ التقييم: ${error.message}` }, { status: 500 })
   }
 }
