@@ -43,16 +43,10 @@ const SMART_TAGS = [
 function extractButtonParamValue(rawValue) {
   let val = String(rawValue ?? '').trim()
   if (!val) return ''
-
-  if (/^\{[^}]+\}$/.test(val) && !/^\{\{\s*\d+\s*\}\}$/.test(val)) {
-    return val
-  }
-
+  if (/^\{[^}]+\}$/.test(val) && !/^\{\{\s*\d+\s*\}\}$/.test(val)) return val
   val = val.replace(/\{\{\s*\d+\s*\}\}/g, '').trim()
-
   const ticketMatch = val.match(/\/ticket\/([^\/\s?#]+)/)
   if (ticketMatch) return ticketMatch[1].trim()
-
   try {
     if (/^https?:\/\//i.test(val)) {
       const url = new URL(val)
@@ -62,21 +56,9 @@ function extractButtonParamValue(rawValue) {
       return last || ''
     }
   } catch {
-    // تجاهل
+    // ignore
   }
-
   val = val.replace(/\{\{[^}]*\}\}/g, '').trim()
-
-  if (/^https?:\/\//i.test(val)) {
-    try {
-      const url = new URL(val)
-      const parts = url.pathname.split('/').filter(Boolean)
-      return parts[parts.length - 1] || ''
-    } catch {
-      return ''
-    }
-  }
-
   return val
 }
 
@@ -92,6 +74,9 @@ export default function WhatsAppTemplatesPage() {
   const [savedDefaultName, setSavedDefaultName] = useState('')
   const [tplFilter, setTplFilter] = useState('APPROVED')
   const [tplSearch, setTplSearch] = useState('')
+
+  const [creatingPreset, setCreatingPreset] = useState('')
+  const [presetMsg, setPresetMsg] = useState('')
 
   const [selectedTemplateKey, setSelectedTemplateKey] = useState('')
   const [customMode, setCustomMode] = useState(false)
@@ -143,7 +128,7 @@ export default function WhatsAppTemplatesPage() {
         value: DEFAULT_VAR_MAPPING[v] || tpl.examplesMap?.[v] || '',
       }))
     )
-    
+
     setButtonParams(
       (tpl.buttons || [])
         .filter((b) => b.type === 'URL' && b.hasDynamicUrl)
@@ -206,6 +191,33 @@ export default function WhatsAppTemplatesPage() {
   useEffect(() => {
     loadAll()
   }, [loadAll])
+
+  const handleCreateMetaPreset = async (presetKey) => {
+    setCreatingPreset(presetKey)
+    setPresetMsg('')
+    setFormError('')
+    try {
+      const res = await fetch('/api/whatsapp/templates/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          presetKey,
+          siteBaseUrl: typeof window !== 'undefined' ? window.location.origin : '',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'تعذر إنشاء القالب في Meta')
+      setPresetMsg(data.message)
+      await loadAll()
+    } catch (err) {
+      setFormError(err.message)
+    } finally {
+      setCreatingPreset('')
+    }
+  }
+
+  const hasReminderTemplate = templates.some((t) => t.name === 'appointment_reminder_1h_ar')
+  const hasSurveyTemplate = templates.some((t) => t.name === 'post_visit_survey_ar')
 
   const filteredTemplates = useMemo(() => {
     const q = tplSearch.trim().toLowerCase()
@@ -483,7 +495,7 @@ export default function WhatsAppTemplatesPage() {
               قوالب حساب WhatsApp API
             </h1>
             <p className="text-xs clinic-text-muted mt-0.5">
-              استعرضي القوالب المعتمدة من حسابك في Meta، أرسليها للمريضات، أو اعتمدي أي قالب لتأكيد الحجوزات تلقائيًا.
+              استعرضي القوالب المعتمدة من Meta، أنشئي قوالب التذكير والاستطلاع بضغطة زر، وأرسليها للمريضات.
             </p>
           </div>
 
@@ -502,6 +514,70 @@ export default function WhatsAppTemplatesPage() {
             </Link>
           </div>
         </header>
+
+        {/* Auto-Create Meta Templates for 1h Reminder & 2h Survey */}
+        <section className="clinic-card border clinic-accent-border-soft rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold clinic-text">
+                🤖 قوالب التذكير والاستطلاع التلقائي في Meta
+              </h2>
+              <p className="text-[11px] clinic-text-muted">
+                إنشاء القالبين مباشرة داخل حسابك في Meta بفئة <strong className="clinic-accent-text">UTILITY</strong> (أقل تكلفة ~$0.0036).
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="clinic-main border clinic-border rounded-xl p-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold clinic-text font-mono" dir="ltr">appointment_reminder_1h_ar</p>
+                <p className="text-[11px] clinic-text-muted">تذكير المريضة قبل موعد الجلسة بـ 1 ساعة</p>
+              </div>
+              {hasReminderTemplate ? (
+                <span className="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-[11px] font-bold shrink-0">
+                  ✓ موجود في Meta
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={creatingPreset === 'appointment_reminder_1h_ar'}
+                  onClick={() => handleCreateMetaPreset('appointment_reminder_1h_ar')}
+                  className="clinic-accent-bg text-white px-3.5 py-2 rounded-xl text-[11px] font-bold shrink-0 disabled:opacity-50"
+                >
+                  {creatingPreset === 'appointment_reminder_1h_ar' ? 'جاري الإنشاء...' : '+ إنشاء في Meta'}
+                </button>
+              )}
+            </div>
+
+            <div className="clinic-main border clinic-border rounded-xl p-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold clinic-text font-mono" dir="ltr">post_visit_survey_ar</p>
+                <p className="text-[11px] clinic-text-muted">استطلاع رأي بعد مرور ساعتين من إنهاء الكشف</p>
+              </div>
+              {hasSurveyTemplate ? (
+                <span className="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-[11px] font-bold shrink-0">
+                  ✓ موجود في Meta
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={creatingPreset === 'post_visit_survey_ar'}
+                  onClick={() => handleCreateMetaPreset('post_visit_survey_ar')}
+                  className="clinic-accent-bg text-white px-3.5 py-2 rounded-xl text-[11px] font-bold shrink-0 disabled:opacity-50"
+                >
+                  {creatingPreset === 'post_visit_survey_ar' ? 'جاري الإنشاء...' : '+ إنشاء في Meta'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {presetMsg && (
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+              ✓ {presetMsg}
+            </div>
+          )}
+        </section>
 
         {metaError ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200 space-y-1.5">
@@ -710,11 +786,9 @@ export default function WhatsAppTemplatesPage() {
 
               {buttonParams.length > 0 && (
                 <div className="space-y-3 pt-3 border-t clinic-border">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold clinic-text">
-                      معاملات أزرار الروابط ({buttonParams.length})
-                    </span>
-                  </div>
+                  <span className="text-xs font-bold clinic-text">
+                    معاملات أزرار الروابط ({buttonParams.length})
+                  </span>
                   <div className="space-y-2">
                     {buttonParams.map((bp, idx) => {
                       const previewVal = liveButtonPreview.find((lb) => lb.index === bp.index)?.value
@@ -742,11 +816,6 @@ export default function WhatsAppTemplatesPage() {
                       )
                     })}
                   </div>
-                  <p className="text-[10px] clinic-text-muted leading-relaxed">
-                    ⚠️ القيمة هنا تُضاف بعد الرابط الثابت في القالب. مثال: إذا كان رابط الزر في Meta هو
-                    <code dir="ltr" className="mx-1 px-1 bg-black/30 rounded">https://example.com/ticket/&#123;&#123;1&#125;&#125;</code>
-                    فاكتبي <code dir="ltr" className="mx-1 px-1 bg-black/30 rounded">&#123;كود_التذكرة&#125;</code> هنا — وليس الرابط الكامل.
-                  </p>
                 </div>
               )}
 

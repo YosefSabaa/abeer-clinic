@@ -149,10 +149,26 @@ export async function POST(request) {
       if (!id || !status) {
         return Response.json({ error: 'بيانات غير مكتملة' }, { status: 400 })
       }
-      const { error } = await supabaseAdmin
+
+      const updateFields = { status }
+      if (status === 'completed') {
+        updateFields.completed_at = new Date().toISOString()
+      }
+
+      let { error } = await supabaseAdmin
         .from('appointments')
-        .update({ status })
+        .update(updateFields)
         .eq('id', id)
+
+      // في حال عدم تشغيل الترحيل بعد وعدم وجود عمود completed_at
+      if (error && /completed_at/i.test(error.message || '')) {
+        const retry = await supabaseAdmin
+          .from('appointments')
+          .update({ status })
+          .eq('id', id)
+        error = retry.error
+      }
+
       if (error) throw error
       return Response.json({ success: true })
     }
@@ -240,7 +256,6 @@ export async function POST(request) {
         return Response.json({ error: 'رقم الهاتف والتشخيص مطلوبان' }, { status: 400 })
       }
 
-      // ضمان وجود المريضة وربط patient_id بالسجل الطبي
       const { data: existingPatient } = await supabaseAdmin
         .from('patients')
         .select('id, name')
@@ -277,7 +292,6 @@ export async function POST(request) {
         .select('*')
         .single()
 
-      // في حال عدم وجود عمود patient_id في النسخة القديمة من الجدول، أعد المحاولة بدونه
       if (error && /patient_id/i.test(error.message || '')) {
         const { patient_id: _omit, ...fallbackPayload } = recordPayload
         const retry = await supabaseAdmin
@@ -293,7 +307,7 @@ export async function POST(request) {
         console.error('Insert medical_record error:', error)
         return Response.json(
           {
-            error: `تعذر حفظ الكشف في قاعدة البيانات: ${error.message}. تأكد من تشغيل ملف supabase/complete_fix_migration.sql في Supabase.`,
+            error: `تعذر حفظ الكشف في قاعدة البيانات: ${error.message}.`,
           },
           { status: 500 }
         )

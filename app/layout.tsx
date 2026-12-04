@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 import { Alexandria, IBM_Plex_Sans_Arabic } from 'next/font/google'
 import { ClinicSettingsProvider } from '@/lib/clinic-context'
+import PwaInstallPrompt from '@/components/PwaInstallPrompt'
 
 const alexandria = Alexandria({
   subsets: ['arabic'],
@@ -15,9 +16,8 @@ const ibmPlex = IBM_Plex_Sans_Arabic({
   variable: '--font-ibm-plex',
 })
 
-
 export const metadata: Metadata = {
-  metadataBase: new URL('https://YOUR-DOMAIN.com'),
+  metadataBase: new URL('https://abeer-clinic.vercel.app'),
 
   title: {
     default: 'عيادة دكتورة عبير الدالي',
@@ -28,9 +28,20 @@ export const metadata: Metadata = {
     'احجز دورك أونلاين وتابع ملفك الطبي مع دكتورة عبير الدالي — استشاري ورئيس قسم النساء والتوليد MSH.',
 
   applicationName: 'عيادة دكتورة عبير الدالي',
+  manifest: '/manifest.json',
+
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'عيادة د. عبير',
+  },
 
   icons: {
-    icon: '/icon.png',
+    icon: [
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { url: '/icon.png', type: 'image/png' },
+    ],
     shortcut: '/favicon.ico',
     apple: '/apple-icon.png',
   },
@@ -41,8 +52,7 @@ export const metadata: Metadata = {
     url: '/',
     siteName: 'عيادة دكتورة عبير الدالي',
     title: 'عيادة دكتورة عبير الدالي',
-    description:
-      'احجز دورك أونلاين وتابع ملفك الطبي بسهولة وأمان.',
+    description: 'احجز دورك أونلاين وتابع ملفك الطبي بسهولة وأمان.',
     images: [
       {
         url: '/opengraph-image.png',
@@ -66,7 +76,6 @@ export const metadata: Metadata = {
   },
 }
 
-
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
@@ -84,7 +93,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${alexandria.variable} ${ibmPlex.variable}`}
     >
       <body className="font-ibm-plex antialiased clinic-main overflow-x-hidden">
-        <ClinicSettingsProvider>{children}</ClinicSettingsProvider>
+        <ClinicSettingsProvider>
+          {children}
+          <PwaInstallPrompt />
+        </ClinicSettingsProvider>
       </body>
     </html>
   )
