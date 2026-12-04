@@ -21,6 +21,7 @@ import SettingsHub from '@/components/admin/SettingsHub'
 import PatientMedicalModal from '@/components/admin/PatientMedicalModal'
 import InvoiceModal from '@/components/admin/InvoiceModal'
 import ConsultationsView from '@/components/admin/ConsultationsView'
+import FeedbackView from '@/components/admin/FeedbackView'
 
 export default function AdminDashboardPage() {
   const { settings, setSettings, refreshSettings, locale, setLocale, theme, setTheme, mounted } =
@@ -36,6 +37,7 @@ export default function AdminDashboardPage() {
   const [activeSection, setActiveSection] = useState('today')
   const [data, setData] = useState({ patients: [], appointments: [], medicalRecords: [] })
   const [consultations, setConsultations] = useState([])
+  const [feedbackList, setFeedbackList] = useState([])
   const [consultationsWarning, setConsultationsWarning] = useState(null)
   const [adminSettings, setAdminSettings] = useState(null)
   const [dbWarning, setDbWarning] = useState(null)
@@ -54,12 +56,14 @@ export default function AdminDashboardPage() {
   const loadAllAdminData = useCallback(async () => {
     setLoading(true)
     try {
-      const [dashRes, settingsRes, consRes] = await Promise.all([
+      const [dashRes, settingsRes, consRes, fbRes] = await Promise.all([
         getAdminDashboardData(),
         fetch('/api/admin/settings', { cache: 'no-store' }).then((r) => r.json()),
         fetch('/api/consultations', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({ consultations: [] })),
+        fetch('/api/feedback?all=1', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({ feedbackList: [] })),
       ])
       setConsultations(consRes?.consultations || [])
+      setFeedbackList(fbRes?.feedbackList || [])
       setConsultationsWarning(consRes?.dbWarning || null)
 
       setData(dashRes)
@@ -230,6 +234,22 @@ export default function AdminDashboardPage() {
     } catch (err) {
       showToast(err.message, 'error')
     }
+  }
+
+  const handlePublishFeedback = async (fb) => {
+    const base = adminSettings || settings
+    const nextReviews = [
+      {
+        id: `fb-${fb.id}`,
+        name: fb.patient_name || 'مريضة',
+        date: new Date(fb.created_at).toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' }),
+        text: fb.comment || 'تجربة ممتازة واهتمام رائع.',
+        rating: fb.rating || 5,
+        visible: true,
+      },
+      ...(base?.reviews || []),
+    ]
+    await handleSaveSettings({ ...base, reviews: nextReviews })
   }
 
   const handleDeleteRecord = async (id) => {
@@ -412,6 +432,17 @@ export default function AdminDashboardPage() {
             onReply={handleReplyConsultation}
             onDelete={handleDeleteConsultation}
             onOpenMedicalFile={handleOpenMedicalFile}
+            onRefresh={loadAllAdminData}
+            loading={loading}
+          />
+        )}
+
+        {activeSection === 'feedback' && (
+          <FeedbackView
+            feedbackList={feedbackList}
+            existingReviews={effectiveSettings?.reviews || []}
+            locale={locale}
+            onPublishToBooking={handlePublishFeedback}
             onRefresh={loadAllAdminData}
             loading={loading}
           />

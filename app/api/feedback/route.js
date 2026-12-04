@@ -1,10 +1,29 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { requireAdmin } from '@/lib/whatsapp-auth'
 
 export const runtime = 'nodejs'
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url)
+
+    // جلب جميع التقييمات للوحة الإدارة
+    if (searchParams.get('all') === '1') {
+      if (!(await requireAdmin())) {
+        return Response.json({ error: 'Unauthorized' }, { status: 401 })
+      }
+      const { data, error } = await supabaseAdmin
+        .from('patient_feedback')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200)
+
+      if (error) {
+        return Response.json({ feedbackList: [], error: error.message })
+      }
+      return Response.json({ feedbackList: data || [] })
+    }
+
     const code = String(searchParams.get('code') || '').trim()
 
     if (!code) {
@@ -27,9 +46,9 @@ export async function GET(request) {
       .eq('booking_code', code)
       .maybeSingle()
 
-    if (fbErr && /patient_feedback/i.test(fbErr.message || '')) {
+    if (fbErr) {
       return Response.json(
-        { error: 'جدول patient_feedback غير منشأ بعد في Supabase. يرجى تشغيل كود SQL الخاص به.' },
+        { error: `خطأ في جدول patient_feedback: ${fbErr.message}` },
         { status: 500 }
       )
     }
@@ -70,7 +89,7 @@ export async function POST(request) {
     }
 
     const payload = {
-      appointment_id: appointment.id,
+      appointment_id: appointment.id ? String(appointment.id) : null,
       booking_code: bookingCode,
       patient_name: appointment.patient_name,
       patient_phone: appointment.patient_phone,
