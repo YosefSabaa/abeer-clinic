@@ -822,9 +822,58 @@ function WhatsAppInboxInner() {
                             </span>
                           )}
 
-                          <p className="whitespace-pre-wrap break-words leading-relaxed">
-                            {msg.content}
-                          </p>
+                          {msg.media_url && msg.message_type === 'audio' && (
+                            <audio
+                              controls
+                              preload="none"
+                              src={msg.media_url}
+                              className="w-full min-w-[220px] max-w-[280px] h-9"
+                            />
+                          )}
+
+                          {msg.media_url && msg.message_type === 'sticker' && (
+                            <img
+                              src={msg.media_url}
+                              alt="ملصق"
+                              className="w-28 h-28 object-contain rounded-xl"
+                            />
+                          )}
+
+                          {msg.media_url && msg.message_type === 'image' && (
+                            <a href={msg.media_url} target="_blank" rel="noopener noreferrer" className="block">
+                              <img
+                                src={msg.media_url}
+                                alt="صورة"
+                                className="max-w-[240px] rounded-xl border border-white/10"
+                              />
+                            </a>
+                          )}
+
+                          {msg.media_url && msg.message_type === 'video' && (
+                            <video
+                              controls
+                              preload="none"
+                              src={msg.media_url}
+                              className="max-w-[260px] rounded-xl"
+                            />
+                          )}
+
+                          {msg.media_url && msg.message_type === 'document' && (
+                            <a
+                              href={msg.media_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold"
+                            >
+                              📄 فتح / تحميل الملف
+                            </a>
+                          )}
+
+                          {!(msg.media_url && (msg.message_type === 'sticker' || msg.message_type === 'audio')) && (
+                            <p className="whitespace-pre-wrap break-words leading-relaxed">
+                              {msg.content}
+                            </p>
+                          )}
 
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
                             <span className="text-[10px] opacity-65">

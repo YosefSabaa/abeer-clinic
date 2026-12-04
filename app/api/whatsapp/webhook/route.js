@@ -29,6 +29,23 @@ async function logWebhookEvent(eventType, httpStatus, messagesCount = 0, statuse
   }
 }
 
+function getMediaId(message) {
+  switch (message.type) {
+    case 'audio':
+      return message.audio?.id || null
+    case 'sticker':
+      return message.sticker?.id || null
+    case 'image':
+      return message.image?.id || null
+    case 'video':
+      return message.video?.id || null
+    case 'document':
+      return message.document?.id || null
+    default:
+      return null
+  }
+}
+
 function getMessageContent(message) {
   switch (message.type) {
     case 'text':
@@ -237,12 +254,16 @@ export async function POST(request) {
             continue
           }
 
+          const mediaId = getMediaId(message)
+          const mediaUrl = mediaId ? `/api/whatsapp/media/${mediaId}` : null
+
           const { error: messageError } = await supabaseAdmin.from('whatsapp_messages').insert({
             conversation_id: conversation.id,
             wa_message_id: message.id,
             direction: 'incoming',
             message_type: message.type || 'unknown',
             content,
+            media_url: mediaUrl,
             status: 'received',
             status_at: now,
             pricing_category: 'service',
