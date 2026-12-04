@@ -22,6 +22,8 @@ const DEFAULT_VAR_MAPPING = {
   address: '{عنوان_العيادة}',
   queue_number: '{رقم_الدور}',
   booking_code: '{كود_الحجز}',
+  ticket_url: '{كود_التذكرة}',
+  url: '{كود_التذكرة}',
 }
 
 const SMART_TAGS = [
@@ -33,21 +35,62 @@ const SMART_TAGS = [
   { tag: '{سعر_الكشف}', label: 'سعر الكشف' },
   { tag: '{رقم_الدور}', label: 'رقم الدور' },
   { tag: '{كود_الحجز}', label: 'كود الحجز' },
+  { tag: '{كود_التذكرة}', label: 'كود التذكرة (للأزرار)' },
   { tag: '{عنوان_العيادة}', label: 'عنوان العيادة' },
+  { tag: '{رابط_التذكرة}', label: 'رابط التذكرة الكامل' },
 ]
+
+function extractButtonParamValue(rawValue) {
+  let val = String(rawValue ?? '').trim()
+  if (!val) return ''
+
+  if (/^\{[^}]+\}$/.test(val) && !/^\{\{\s*\d+\s*\}\}$/.test(val)) {
+    return val
+  }
+
+  val = val.replace(/\{\{\s*\d+\s*\}\}/g, '').trim()
+
+  const ticketMatch = val.match(/\/ticket\/([^\/\s?#]+)/)
+  if (ticketMatch) return ticketMatch[1].trim()
+
+  try {
+    if (/^https?:\/\//i.test(val)) {
+      const url = new URL(val)
+      const parts = url.pathname.split('/').filter(Boolean)
+      const last = parts[parts.length - 1] || ''
+      if (/\{\{/.test(last)) return ''
+      return last || ''
+    }
+  } catch {
+    // تجاهل
+  }
+
+  val = val.replace(/\{\{[^}]*\}\}/g, '').trim()
+
+  if (/^https?:\/\//i.test(val)) {
+    try {
+      const url = new URL(val)
+      const parts = url.pathname.split('/').filter(Boolean)
+      return parts[parts.length - 1] || ''
+    } catch {
+      return ''
+    }
+  }
+
+  return val
+}
 
 export default function WhatsAppTemplatesPage() {
   const { settings } = useClinic()
   const [authenticated, setAuthenticated] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  // Templates state
   const [templates, setTemplates] = useState([])
   const [metaError, setMetaError] = useState(null)
   const [fromMeta, setFromMeta] = useState(false)
   const [wabaInfo, setWabaInfo] = useState({ wabaId: '', apiVersion: '' })
   const [savedDefaultName, setSavedDefaultName] = useState('')
-  const [tplFilter, setTplFilter] = useState('APPROVED') // 'APPROVED' | 'ALL'
+  const [tplFilter, setTplFilter] = useState('APPROVED')
   const [tplSearch, setTplSearch] = useState('')
 
   const [selectedTemplateKey, setSelectedTemplateKey] = useState('')
@@ -62,8 +105,8 @@ export default function WhatsAppTemplatesPage() {
   const [headerValue, setHeaderValue] = useState('')
   const [buttons, setButtons] = useState([])
   const [params, setParams] = useState([])
+  const [buttonParams, setButtonParams] = useState([])
 
-  // Recipients state
   const [patients, setPatients] = useState([])
   const [appointments, setAppointments] = useState([])
   const [recipientTab, setRecipientTab] = useState('today')
@@ -72,7 +115,6 @@ export default function WhatsAppTemplatesPage() {
   const [manualPhone, setManualPhone] = useState('')
   const [manualName, setManualName] = useState('')
 
-  // Sending & saving default state
   const [sending, setSending] = useState(false)
   const [savingDefault, setSavingDefault] = useState(false)
   const [defaultMsg, setDefaultMsg] = useState('')
@@ -100,6 +142,16 @@ export default function WhatsAppTemplatesPage() {
         name: v,
         value: DEFAULT_VAR_MAPPING[v] || tpl.examplesMap?.[v] || '',
       }))
+    )
+    
+    setButtonParams(
+      (tpl.buttons || [])
+        .filter((b) => b.type === 'URL' && b.hasDynamicUrl)
+        .map((b) => ({
+          index: b.index,
+          subType: 'url',
+          value: '{كود_التذكرة}',
+        }))
     )
   }, [])
 
@@ -159,9 +211,7 @@ export default function WhatsAppTemplatesPage() {
     const q = tplSearch.trim().toLowerCase()
     return templates.filter((t) => {
       const matchStatus =
-        tplFilter === 'ALL' ||
-        t.status === 'APPROVED' ||
-        t.status === 'LOCAL_DEFAULT'
+        tplFilter === 'ALL' || t.status === 'APPROVED' || t.status === 'LOCAL_DEFAULT'
       const matchQuery =
         !q ||
         t.name?.toLowerCase().includes(q) ||
@@ -185,6 +235,7 @@ export default function WhatsAppTemplatesPage() {
           time: a.appointment_time,
           queueNumber: a.queue_number || '',
           bookingCode: a.booking_code || '',
+          ticketUrl: a.booking_code ? `/ticket/${a.booking_code}` : '',
           visitType: `${a.slot_type === 'استشارة' ? 'متابعة كشف' : a.slot_type || 'كشف'}${a.queue_number ? ` (دور #${a.queue_number})` : ''}`,
           price: `${priceVal} ${rules.currency_ar || 'ج.م'}`,
           meta: `دور #${a.queue_number || '-'} · ${formatTime12h(a.appointment_time, 'ar')}`,
@@ -204,6 +255,7 @@ export default function WhatsAppTemplatesPage() {
         time: latestApt?.appointment_time || '19:00',
         queueNumber: latestApt?.queue_number || '',
         bookingCode: latestApt?.booking_code || '',
+        ticketUrl: latestApt?.booking_code ? `/ticket/${latestApt.booking_code}` : '',
         visitType: latestApt?.slot_type === 'استشارة' ? 'متابعة كشف' : latestApt?.slot_type || 'كشف',
         price: defaultPrice,
         meta: p.age ? `${p.age} سنة` : 'ملف مسجل',
@@ -247,6 +299,7 @@ export default function WhatsAppTemplatesPage() {
           time: '19:00',
           queueNumber: '1',
           bookingCode: '',
+          ticketUrl: '',
           visitType: 'كشف',
           price: `${rules.consultation_price || 360} ${rules.currency_ar || 'ج.م'}`,
         },
@@ -284,6 +337,7 @@ export default function WhatsAppTemplatesPage() {
         .replaceAll('{سعر_الكشف}', sampleRecipient.price || '')
         .replaceAll('{رقم_الدور}', sampleRecipient.queueNumber ? `#${sampleRecipient.queueNumber}` : '#1')
         .replaceAll('{كود_الحجز}', sampleRecipient.bookingCode || 'CL-001')
+        .replaceAll('{كود_التذكرة}', sampleRecipient.bookingCode || 'CL-001')
       if (p.name) {
         text = text.replace(
           new RegExp(`\\{\\{\\s*${String(p.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}\\}`, 'g'),
@@ -294,12 +348,38 @@ export default function WhatsAppTemplatesPage() {
     return text
   }, [bodyText, params, sampleRecipient, settings, todayStr])
 
+  const liveButtonPreview = useMemo(() => {
+    if (buttonParams.length === 0) return []
+    const docName = settings?.doctor_profile?.name_ar || 'دكتورة عبير الدالي'
+    const address = settings?.clinic_contact?.address_ar || ''
+    return buttonParams.map((bp) => {
+      const interpolated = String(bp.value || '')
+        .replaceAll('{اسم_المريضة}', sampleRecipient.name || '')
+        .replaceAll('{اسم_الطبيبة}', docName)
+        .replaceAll('{عنوان_العيادة}', address)
+        .replaceAll('{تاريخ_الحجز}', sampleRecipient.date || todayStr)
+        .replaceAll('{وقت_الحجز}', formatTime12h(sampleRecipient.time || '19:00', 'ar'))
+        .replaceAll('{نوع_الزيارة}', sampleRecipient.visitType || 'كشف')
+        .replaceAll('{سعر_الكشف}', sampleRecipient.price || '')
+        .replaceAll('{رقم_الدور}', sampleRecipient.queueNumber ? `#${sampleRecipient.queueNumber}` : '#1')
+        .replaceAll('{كود_الحجز}', sampleRecipient.bookingCode || 'CL-001')
+        .replaceAll('{كود_التذكرة}', sampleRecipient.bookingCode || 'CL-001')
+        .replaceAll('{رابط_التذكرة}', sampleRecipient.bookingCode ? `/ticket/${sampleRecipient.bookingCode}` : '')
+      return { index: bp.index, value: extractButtonParamValue(interpolated) }
+    })
+  }, [buttonParams, sampleRecipient, settings, todayStr])
+
   const handleSetAsDefaultBookingTemplate = async () => {
     if (!templateName.trim()) return
     setSavingDefault(true)
     setDefaultMsg('')
     setFormError('')
     try {
+      const cleanedButtonParams = buttonParams.map((bp) => ({
+        ...bp,
+        value: extractButtonParamValue(bp.value),
+      }))
+
       const res = await fetch('/api/whatsapp/templates', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -311,6 +391,7 @@ export default function WhatsAppTemplatesPage() {
           bodyText,
           headerFormat,
           headerValue,
+          buttonParams: cleanedButtonParams,
         }),
       })
       const data = await res.json()
@@ -340,6 +421,11 @@ export default function WhatsAppTemplatesPage() {
 
     setSending(true)
     try {
+      const cleanedButtonParams = buttonParams.map((bp) => ({
+        ...bp,
+        value: extractButtonParamValue(bp.value),
+      }))
+
       const res = await fetch('/api/whatsapp/templates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -352,6 +438,7 @@ export default function WhatsAppTemplatesPage() {
           headerValue,
           recipients: resolvedRecipients,
           bodyText,
+          buttonParams: cleanedButtonParams,
         }),
       })
       const data = await res.json()
@@ -416,7 +503,6 @@ export default function WhatsAppTemplatesPage() {
           </div>
         </header>
 
-        {/* Meta Connection & Diagnostics Banner */}
         {metaError ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -430,9 +516,6 @@ export default function WhatsAppTemplatesPage() {
               </button>
             </div>
             <p>{metaError}</p>
-            <p className="opacity-85 text-[11px]">
-              ما زال بإمكانك استخدام زر <strong>«+ إدخال اسم قالب يدويًا»</strong> لكتابة اسم أي قالب معتمد في حسابك وإرساله فورًا (كما يعمل الإرسال التجريبي). ولجلب القائمة تلقائيًا، تأكدي أن التوكن يمتلك صلاحية <code dir="ltr" className="px-1 bg-black/30 rounded">whatsapp_business_management</code>.
-            </p>
           </div>
         ) : (
           <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-300 flex flex-wrap items-center justify-between gap-2">
@@ -458,7 +541,6 @@ export default function WhatsAppTemplatesPage() {
         )}
 
         <form onSubmit={handleSend} className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Column 1: Meta Templates Picker + Variables + Preview */}
           <div className="lg:col-span-7 space-y-4">
             <div className="clinic-card border clinic-border rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -606,7 +688,6 @@ export default function WhatsAppTemplatesPage() {
                 </div>
               )}
 
-              {/* Header Variable Input if Template has Header */}
               {headerFormat && (
                 <div className="pt-3 border-t clinic-border space-y-1.5">
                   <label className="block text-xs font-bold clinic-text">
@@ -627,7 +708,48 @@ export default function WhatsAppTemplatesPage() {
                 </div>
               )}
 
-              {/* Template Variables Editor */}
+              {buttonParams.length > 0 && (
+                <div className="space-y-3 pt-3 border-t clinic-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold clinic-text">
+                      معاملات أزرار الروابط ({buttonParams.length})
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {buttonParams.map((bp, idx) => {
+                      const previewVal = liveButtonPreview.find((lb) => lb.index === bp.index)?.value
+                      return (
+                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <div className="sm:col-span-3 clinic-surface border clinic-border rounded-xl p-2 text-xs flex items-center gap-2">
+                            <span className="clinic-text-muted">زر #{bp.index}</span>
+                            <span className="text-[10px] clinic-accent-text font-bold">URL</span>
+                          </div>
+                          <input
+                            type="text"
+                            value={bp.value}
+                            onChange={(e) =>
+                              setButtonParams((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
+                              )
+                            }
+                            placeholder="مثال: {كود_التذكرة}"
+                            className="sm:col-span-6 clinic-surface border clinic-border rounded-xl p-2 text-xs outline-none"
+                          />
+                          <div className="sm:col-span-3 text-[10px] clinic-text-muted truncate" dir="ltr" title={previewVal || ''}>
+                            {previewVal || '—'}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <p className="text-[10px] clinic-text-muted leading-relaxed">
+                    ⚠️ القيمة هنا تُضاف بعد الرابط الثابت في القالب. مثال: إذا كان رابط الزر في Meta هو
+                    <code dir="ltr" className="mx-1 px-1 bg-black/30 rounded">https://example.com/ticket/&#123;&#123;1&#125;&#125;</code>
+                    فاكتبي <code dir="ltr" className="mx-1 px-1 bg-black/30 rounded">&#123;كود_التذكرة&#125;</code> هنا — وليس الرابط الكامل.
+                  </p>
+                </div>
+              )}
+
               {parameterMode !== 'none' && (
                 <div className="space-y-3 pt-3 border-t clinic-border">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -703,7 +825,6 @@ export default function WhatsAppTemplatesPage() {
                 </div>
               )}
 
-              {/* Live Preview Box */}
               {livePreview && (
                 <div className="space-y-1.5 pt-3 border-t clinic-border">
                   <span className="text-[11px] font-bold clinic-text-muted">معاينة شكل الرسالة:</span>
@@ -713,21 +834,28 @@ export default function WhatsAppTemplatesPage() {
                     {footerText && <p className="text-[11px] opacity-70 pt-1">{footerText}</p>}
                     {buttons.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-2 border-t border-emerald-500/20">
-                        {buttons.map((b, i) => (
-                          <span
-                            key={i}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 text-[11px] font-bold"
-                          >
-                            {b.text}
-                          </span>
-                        ))}
+                        {buttons.map((b, i) => {
+                          const previewVal = liveButtonPreview.find((lb) => lb.index === b.index)?.value
+                          return (
+                            <span
+                              key={i}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 text-[11px] font-bold"
+                            >
+                              {b.text}
+                              {previewVal && (
+                                <span className="block text-[9px] opacity-70 font-normal mt-0.5 break-all" dir="ltr">
+                                  {previewVal}
+                                </span>
+                              )}
+                            </span>
+                          )
+                        })}
                       </div>
                     )}
                   </div>
                 </div>
               )}
 
-              {/* Set as Default Auto Booking Confirmation Template */}
               <div className="pt-3 border-t clinic-border flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] clinic-text-muted">
                   هل تريدين استخدام هذا القالب تلقائيًا عند كل حجز جديد من الموقع؟
@@ -750,7 +878,6 @@ export default function WhatsAppTemplatesPage() {
             </div>
           </div>
 
-          {/* Column 2: Recipients Selection + Send */}
           <div className="lg:col-span-5 space-y-4">
             <div className="clinic-card border clinic-border rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">

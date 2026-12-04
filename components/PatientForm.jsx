@@ -3,14 +3,12 @@
 import { useMemo } from 'react'
 import { useClinic } from '@/lib/clinic-context'
 import { t } from '@/lib/i18n'
+import {
+  getAnswerForQuestion,
+  getVisibleQuestions,
+  sanitizeHiddenAnswers,
+} from '@/lib/question-conditions'
 import PatientAuthCard from '@/components/PatientAuthCard'
-
-export function isQuestionVisibleForMaritalStatus(question, maritalStatus) {
-  const cond = question?.condition_marital || 'all'
-  if (cond === 'all' || !cond) return true
-  if (!maritalStatus) return false
-  return cond === maritalStatus
-}
 
 export default function PatientForm({
   locale: propLocale,
@@ -25,40 +23,24 @@ export default function PatientForm({
   const allQuestions = settings.booking_questions || []
 
   const visibleQuestions = useMemo(
-    () =>
-      allQuestions.filter((q) => {
-        // استبعاد سؤال العمر اليدوي لأنه يُسحب تلقائيًا من الرقم القومي
-        if (q.field_key === 'age') return false
-        return isQuestionVisibleForMaritalStatus(q, form.maritalStatus)
-      }),
-    [allQuestions, form.maritalStatus]
+    () => getVisibleQuestions(allQuestions, form),
+    [allQuestions, form]
   )
 
   const setCustomAnswer = (question, value) => {
     const labelKey = question.label_ar || question.id
     const nextCustom = { ...(form.customAnswers || {}), [labelKey]: value }
-
-    const patch = { customAnswers: nextCustom }
-    if (question.field_key === 'maritalStatus') {
-      patch.maritalStatus = value
-      // عند تغيير الحالة الاجتماعية، نحذف إجابات الأسئلة التي لم تعد مرئية
-      for (const q of allQuestions) {
-        if (!isQuestionVisibleForMaritalStatus(q, value)) {
-          delete nextCustom[q.label_ar || q.id]
-        }
-      }
+    const nextForm = {
+      ...form,
+      customAnswers: nextCustom,
+      ...(question.field_key === 'maritalStatus' ? { maritalStatus: value } : {}),
     }
-    setForm((prev) => ({ ...prev, ...patch }))
+
+    nextForm.customAnswers = sanitizeHiddenAnswers(allQuestions, nextForm)
+    setForm(nextForm)
   }
 
-  const getCustomValue = (question) => {
-    const labelKey = question.label_ar || question.id
-    if (form.customAnswers && form.customAnswers[labelKey] !== undefined) {
-      return form.customAnswers[labelKey]
-    }
-    if (question.field_key === 'maritalStatus') return form.maritalStatus || ''
-    return ''
-  }
+  const getCustomValue = (question) => getAnswerForQuestion(question, form)
 
   const doctorName =
     locale === 'ar'
@@ -100,7 +82,6 @@ export default function PatientForm({
         </div>
       ) : (
         <div className="space-y-4">
-          {/* بطاقة بيانات الحساب المسجل + العمر المسحوب من الرقم القومي */}
           <div className="clinic-surface border clinic-accent-border-soft rounded-2xl p-3.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -133,7 +114,6 @@ export default function PatientForm({
             </div>
           </div>
 
-          {/* الأسئلة الطبية الديناميكية المشروطة بالحالة الاجتماعية */}
           {visibleQuestions.length > 0 && (
             <div className="space-y-3.5 pt-2 border-t clinic-border">
               {visibleQuestions.map((q) => {

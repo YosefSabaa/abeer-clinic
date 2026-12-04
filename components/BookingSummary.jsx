@@ -5,7 +5,7 @@ import { format } from 'date-fns'
 import { ar, enUS } from 'date-fns/locale'
 import { useClinic } from '@/lib/clinic-context'
 import { t } from '@/lib/i18n'
-import { isQuestionVisibleForMaritalStatus } from '@/components/PatientForm'
+import { getVisibleQuestions } from '@/lib/question-conditions'
 
 export default function BookingSummary({
   locale: propLocale,
@@ -22,9 +22,7 @@ export default function BookingSummary({
   const locale = propLocale || ctxLocale
   const dateLocale = locale === 'ar' ? ar : enUS
 
-  const questions = (settings.booking_questions || []).filter(
-    (q) => q.field_key !== 'age' && isQuestionVisibleForMaritalStatus(q, form.maritalStatus)
-  )
+  const questions = getVisibleQuestions(settings.booking_questions || [], form)
 
   const missingRequiredQuestion = questions.find((q) => {
     if (!q.required) return false

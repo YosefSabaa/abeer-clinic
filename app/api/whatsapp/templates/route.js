@@ -1,6 +1,11 @@
 import { requireAdmin } from '@/lib/whatsapp-auth'
 import { loadClinicSettingsFromDB, saveClinicSettingsToDB } from '@/lib/clinic-settings-server'
-import { sendCustomWhatsAppTemplate, formatArabicDate } from '@/lib/whatsapp/send-template'
+import {
+  sendCustomWhatsAppTemplate,
+  formatArabicDate,
+  extractButtonParamValue,
+  getTemplateUrlButtonIndex,
+} from '@/lib/whatsapp/send-template'
 import { formatTime12h } from '@/lib/time-format'
 
 export const runtime = 'nodejs'
@@ -33,7 +38,6 @@ function extractTemplateDetails(tpl) {
     else parameterMode = hasPositional ? 'positional' : 'named'
   }
 
-  // استخراج الأمثلة المسجلة في Meta لتسهيل تعبئة المتغيرات
   const examplesMap = {}
   const namedExamples = bodyComp?.example?.body_text_named_params || []
   for (const ex of namedExamples) {
@@ -53,6 +57,16 @@ function extractTemplateDetails(tpl) {
       ? /\{\{[^}]+\}\}/.test(headerText)
       : ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(headerFormat || '')
 
+  const buttons = (buttonsComp?.buttons || []).map((b, idx) => ({
+    index: idx,
+    type: b.type,
+    subType: b.type === 'URL' ? 'url' : b.type === 'PHONE_NUMBER' ? 'phone_number' : 'quick_reply',
+    text: b.text,
+    url: b.url || '',
+    hasDynamicUrl: b.type === 'URL' && /\{\{[^}]+\}\}/.test(b.url || ''),
+    example: Array.isArray(b.example) ? b.example[0] || '' : '',
+  }))
+
   return {
     id: tpl.id || `${tpl.name}_${tpl.language}`,
     name: tpl.name,
@@ -64,10 +78,7 @@ function extractTemplateDetails(tpl) {
     footerText: footerComp?.text || '',
     headerFormat: headerHasVar ? headerFormat : null,
     headerText,
-    buttons: (buttonsComp?.buttons || []).map((b) => ({
-      type: b.type,
-      text: b.text,
-    })),
+    buttons,
     variables: vars,
     examplesMap,
     parameterMode,
@@ -117,7 +128,6 @@ const FALLBACK_TEMPLATES = [
   },
 ]
 
-// جلب جميع القوالب من حساب Meta WhatsApp Business Account مع دعم الترقيم (Pagination)
 export async function GET() {
   if (!(await requireAdmin('manageWhatsapp'))) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
@@ -125,7 +135,7 @@ export async function GET() {
 
   const token = process.env.WHATSAPP_ACCESS_TOKEN
   const wabaId = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID
-  const version = process.env.WHATSAPP_API_VERSION || 'v26.0'
+  const version = process.env.WHATSAPP_API_VERSION || 'v22.0'
 
   const { settings } = await loadClinicSettingsFromDB()
   const savedWhatsapp = settings?.whatsapp_settings || {}
@@ -213,7 +223,6 @@ export async function GET() {
   }
 }
 
-// اعتماد القالب المختار كقالب تأكيد الحجز التلقائي في إعدادات العيادة
 export async function PUT(request) {
   if (!(await requireAdmin('manageWhatsapp'))) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
@@ -227,6 +236,21 @@ export async function PUT(request) {
     }
 
     const { settings } = await loadClinicSettingsFromDB()
+
+    const cleanedButtonParams = Array.isArray(body.buttonParams)
+      ? body.buttonParams
+          .filter((bp) => bp && bp.index !== undefined && bp.index !== null)
+          .map((bp) => {
+            const cleaned = extractButtonParamValue(String(bp.value || ''))
+            return {
+              index: bp.index,
+              subType: bp.subType || 'url',
+              value: cleaned,
+            }
+          })
+          .filter((bp) => bp.value && bp.value.length > 0)
+      : []
+
     const nextWhatsappSettings = {
       ...(settings.whatsapp_settings || {}),
       auto_confirmation_enabled: true,
@@ -238,6 +262,7 @@ export async function PUT(request) {
       template_body_text: String(body.bodyText || ''),
       template_header_format: body.headerFormat || null,
       template_header_value: String(body.headerValue || ''),
+      template_button_params: cleanedButtonParams,
     }
 
     const updated = await saveClinicSettingsToDB({
@@ -271,9 +296,10 @@ function interpolateValue(rawValue, recipient, settings) {
     .replaceAll('{سعر_الكشف}', recipient.price || consultPrice)
     .replaceAll('{رقم_الدور}', recipient.queueNumber ? `#${recipient.queueNumber}` : '')
     .replaceAll('{كود_الحجز}', recipient.bookingCode || '')
+    .replaceAll('{كود_التذكرة}', recipient.bookingCode || '')
+    .replaceAll('{رابط_التذكرة}', recipient.ticketUrl || '')
 }
 
-// إرسال القالب المختار لمريضة أو عدة مريضات
 export async function POST(request) {
   if (!(await requireAdmin('manageWhatsapp'))) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
@@ -289,6 +315,7 @@ export async function POST(request) {
     const bodyText = String(body.bodyText || '')
     const headerFormat = body.headerFormat || null
     const rawHeaderValue = String(body.headerValue || '')
+    const rawButtonParams = Array.isArray(body.buttonParams) ? body.buttonParams : []
 
     if (!templateName) {
       return Response.json({ error: 'يرجى اختيار القالب أولاً' }, { status: 400 })
@@ -299,6 +326,12 @@ export async function POST(request) {
     }
 
     const { settings } = await loadClinicSettingsFromDB()
+
+    let dynamicUrlIndex = null
+    if (rawButtonParams.length > 0) {
+      dynamicUrlIndex = await getTemplateUrlButtonIndex(templateName, languageCode)
+    }
+
     const results = []
 
     for (const recipient of recipients) {
@@ -307,6 +340,19 @@ export async function POST(request) {
         value: interpolateValue(p.value, recipient, settings),
       }))
       const resolvedHeaderValue = interpolateValue(rawHeaderValue, recipient, settings)
+
+      const resolvedButtonParams = rawButtonParams
+        .filter((bp) => bp && bp.value)
+        .map((bp) => {
+          const interpolated = interpolateValue(bp.value, recipient, settings)
+          const cleaned = extractButtonParamValue(interpolated)
+          return {
+            index: dynamicUrlIndex !== null ? dynamicUrlIndex : bp.index,
+            subType: bp.subType || 'url',
+            value: cleaned,
+          }
+        })
+        .filter((bp) => bp.value && bp.value.length > 0)
 
       let renderedPreview = bodyText
       if (renderedPreview) {
@@ -330,6 +376,7 @@ export async function POST(request) {
           parameters: resolvedParams,
           headerFormat,
           headerValue: resolvedHeaderValue,
+          buttonParams: resolvedButtonParams,
           renderedPreview,
         })
         results.push({
