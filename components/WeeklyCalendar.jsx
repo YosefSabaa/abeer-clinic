@@ -46,48 +46,56 @@ export default function WeeklyCalendar({
     const isTooFar = isAfter(date, maxDate)
     const isClosed = !rule || rule.closed
     const available = !isPast && !isTooFar && !isClosed && !holiday
-    return { available, rule, holiday }
+    const isToday = isSameDay(date, todayStart)
+    return { available, rule, holiday, isToday }
   }
 
   const selectedInfo = selectedDate ? getDayInfo(selectedDate) : null
 
   return (
-    <div className="clinic-card rounded-2xl p-3.5 sm:p-4 border clinic-border shadow-card animate-fade-in overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <div className="flex items-center gap-2 text-sm clinic-text-secondary">
-          <span className="w-6 h-6 rounded-full clinic-accent-bg text-white flex items-center justify-center text-xs font-bold shrink-0">
+    <div className="clinic-card rounded-3xl p-4 sm:p-5 border clinic-border shadow-card animate-fade-in space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="w-7 h-7 rounded-xl clinic-accent-bg text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-glow">
             1
           </span>
-          <span className="font-bold">{locale === 'ar' ? 'اختر اليوم' : 'Choose Day'}</span>
+          <div>
+            <h2 className="text-sm font-bold clinic-text">
+              {locale === 'ar' ? 'اختاري يوم الكشف' : 'Choose Appointment Day'}
+            </h2>
+            <p className="text-[11px] clinic-text-muted">
+              {format(weekStart, 'MMMM yyyy', { locale: dateLocale })}
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 clinic-main border clinic-border rounded-xl p-1">
           <button
             type="button"
             onClick={() => onChangeWeek(subWeeks(currentWeek, 1))}
-            className="w-8 h-8 rounded-lg clinic-surface border clinic-border clinic-accent-hover active:scale-90 flex items-center justify-center transition shrink-0"
+            className="w-8 h-8 rounded-lg clinic-surface hover:clinic-accent-bg hover:text-white active:scale-90 flex items-center justify-center transition text-xs font-bold"
             aria-label="السابق"
           >
-            &gt;
+            ›
           </button>
-          <span className="font-bold clinic-accent-text text-[11px] sm:text-xs min-w-[96px] text-center">
+          <span className="font-bold clinic-accent-text text-[11px] px-2 text-center whitespace-nowrap">
             {format(weekStart, 'd MMM', { locale: dateLocale })} -{' '}
             {format(addDays(weekStart, 6), 'd MMM', { locale: dateLocale })}
           </span>
           <button
             type="button"
             onClick={() => onChangeWeek(addWeeks(currentWeek, 1))}
-            className="w-8 h-8 rounded-lg clinic-surface border clinic-border clinic-accent-hover active:scale-90 flex items-center justify-center transition shrink-0"
+            className="w-8 h-8 rounded-lg clinic-surface hover:clinic-accent-bg hover:text-white active:scale-90 flex items-center justify-center transition text-xs font-bold"
             aria-label="التالي"
           >
-            &lt;
+            ‹
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+      <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
         {days.map((day) => {
-          const { available, holiday } = getDayInfo(day)
+          const { available, holiday, isToday } = getDayInfo(day)
           const isSelected = selectedDate && isSameDay(day, selectedDate)
           return (
             <button
@@ -96,33 +104,48 @@ export default function WeeklyCalendar({
               onClick={() => available && onSelectDate(day)}
               disabled={!available}
               title={holiday ? `إجازة: ${holiday.reason || ''}` : undefined}
-              className={`min-w-0 flex flex-col items-center justify-center py-2 px-0.5 rounded-xl border text-center transition active:scale-95 ${
+              className={`relative min-w-0 flex flex-col items-center justify-center py-2.5 sm:py-3 px-1 rounded-2xl border text-center transition-all duration-200 ${
                 isSelected
-                  ? 'clinic-accent-bg border-transparent text-white shadow-glow'
+                  ? 'clinic-accent-bg border-transparent text-white shadow-glow -translate-y-0.5'
                   : available
-                    ? 'clinic-surface clinic-border clinic-text clinic-accent-hover'
+                    ? 'clinic-surface clinic-border clinic-text clinic-accent-hover hover:-translate-y-0.5'
                     : 'clinic-main clinic-border opacity-35 cursor-not-allowed'
               }`}
             >
-              <span className="text-[9px] sm:text-[10px] mb-1 opacity-80 truncate w-full px-0.5">
+              {isToday && (
+                <span
+                  className={`absolute -top-2 px-1.5 py-0.2 rounded-full text-[8px] font-bold ${
+                    isSelected
+                      ? 'bg-white text-slate-900'
+                      : 'clinic-accent-solid'
+                  }`}
+                >
+                  {locale === 'ar' ? 'اليوم' : 'Today'}
+                </span>
+              )}
+              <span className="text-[9px] sm:text-[10px] mb-1 opacity-80 truncate w-full">
                 {format(day, 'EEE', { locale: dateLocale })}
               </span>
-              <span className="text-sm sm:text-base font-bold">{format(day, 'd')}</span>
+              <span className="text-sm sm:text-lg font-alexandria font-bold">{format(day, 'd')}</span>
             </button>
           )
         })}
       </div>
 
       {selectedDate && selectedInfo?.rule && (
-        <div className="mt-3 p-3 clinic-main rounded-xl border clinic-border flex items-center gap-2 text-xs clinic-text-muted animate-slide-up">
-          <span className="clinic-accent-text">🕒</span>
-          <span>
-            {locale === 'ar' ? 'مواعيد العيادة يوم ' : 'Clinic hours on '}
-            {format(selectedDate, 'EEEE', { locale: dateLocale })}:{' '}
-            <strong className="clinic-text">
-              {formatTimeRange12h(selectedInfo.rule.start, selectedInfo.rule.end, locale)}
-            </strong>
-          </span>
+        <div className="p-3 clinic-surface rounded-2xl border clinic-accent-border-soft flex items-center justify-between gap-2 text-xs animate-slide-up">
+          <div className="flex items-center gap-2 clinic-text-secondary">
+            <span className="clinic-accent-text">🕒</span>
+            <span>
+              {locale === 'ar' ? 'مواعيد العيادة يوم ' : 'Clinic hours on '}
+              <strong className="clinic-text">
+                {format(selectedDate, 'EEEE، d MMMM', { locale: dateLocale })}
+              </strong>
+            </span>
+          </div>
+          <strong className="clinic-accent-text whitespace-nowrap" dir="ltr">
+            {formatTimeRange12h(selectedInfo.rule.start, selectedInfo.rule.end, locale)}
+          </strong>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
-const CACHE_NAME = 'abeer-clinic-pwa-v1'
-const OFFLINE_ASSETS = ['/booking', '/patient', '/manifest.json']
+const CACHE_NAME = 'abeer-clinic-pwa-v2'
+const OFFLINE_ASSETS = ['/booking', '/patient', '/manifest.json', '/icon.ico']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -1,7 +1,13 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { loadClinicSettingsFromDB } from '@/lib/clinic-settings-server'
-import { getPatientSession, sanitizePatient } from '@/lib/patient-auth'
-import { parseEgyptianNationalId } from '@/lib/egypt-national-id'
+import {
+  getPatientSession,
+  createPatientSession,
+  sanitizePatient,
+  isValidNumericPassword,
+  hashPassword,
+} from '@/lib/patient-auth'
+import { cleanDigitsOnly, parseEgyptianNationalId } from '@/lib/egypt-national-id'
 import { checkFollowupEligibility } from '@/lib/followup-server'
 
 export const runtime = 'nodejs'
@@ -75,5 +81,112 @@ export async function GET() {
   } catch (error) {
     console.error('Patient me API error:', error)
     return Response.json({ authenticated: false, error: 'تعذر تحميل بيانات الحساب' }, { status: 500 })
+  }
+}
+
+export async function PATCH(request) {
+  try {
+    const session = await getPatientSession()
+    if (!session?.authenticated) {
+      return Response.json({ error: 'يجب تسجيل الدخول أولًا' }, { status: 401 })
+    }
+
+    const { data: currentPatient, error: findErr } = await supabaseAdmin
+      .from('patients')
+      .select('*')
+      .eq('phone', session.phone)
+      .maybeSingle()
+
+    if (findErr || !currentPatient) {
+      return Response.json({ error: 'تعذر العثور على الحساب' }, { status: 404 })
+    }
+
+    const body = await request.json()
+    const name = String(body.name ?? currentPatient.name ?? '').trim()
+    if (name.length < 2) {
+      return Response.json({ error: 'يرجى إدخال الاسم بالكامل (حرفين على الأقل)' }, { status: 400 })
+    }
+
+    const maritalStatus =
+      body.marital_status === 'married' || body.marital_status === 'single'
+        ? body.marital_status
+        : body.marital_status === ''
+          ? null
+          : currentPatient.marital_status
+
+    const chronicNotes =
+      body.chronic_notes !== undefined
+        ? String(body.chronic_notes || '').trim() || null
+        : currentPatient.chronic_notes
+
+    const updatePayload = {
+      name,
+      marital_status: maritalStatus,
+      chronic_notes: chronicNotes,
+      updated_at: new Date().toISOString(),
+    }
+
+    // تحديث الرقم القومي إذا تم إدخاله أو تعديله
+    const rawNid = cleanDigitsOnly(body.national_id)
+    if (rawNid) {
+      const parsedId = parseEgyptianNationalId(rawNid)
+      if (!parsedId.valid) {
+        return Response.json({ error: parsedId.error }, { status: 400 })
+      }
+
+      if (parsedId.nationalId !== currentPatient.national_id) {
+        const { data: conflict } = await supabaseAdmin
+          .from('patients')
+          .select('id, phone')
+          .eq('national_id', parsedId.nationalId)
+          .maybeSingle()
+
+        if (conflict && conflict.phone !== currentPatient.phone) {
+          return Response.json(
+            { error: 'هذا الرقم القومي مسجل بالفعل لحساب آخر.' },
+            { status: 409 }
+          )
+        }
+      }
+
+      updatePayload.national_id = parsedId.nationalId
+      updatePayload.birth_date = parsedId.birthDate
+      updatePayload.age = parsedId.age
+      updatePayload.age_unit = 'years'
+    }
+
+    // تغيير كلمة المرور اختياريًا
+    const newPassword = cleanDigitsOnly(body.new_password)
+    if (newPassword) {
+      if (!isValidNumericPassword(newPassword)) {
+        return Response.json(
+          { error: 'كلمة المرور الجديدة يجب أن تتكون من 4 إلى 12 رقمًا فقط' },
+          { status: 400 }
+        )
+      }
+      updatePayload.password_hash = hashPassword(newPassword)
+    }
+
+    const { data: updated, error: updateErr } = await supabaseAdmin
+      .from('patients')
+      .update(updatePayload)
+      .eq('id', currentPatient.id)
+      .select('*')
+      .single()
+
+    if (updateErr) {
+      return Response.json({ error: updateErr.message || 'تعذر تحديث البيانات' }, { status: 500 })
+    }
+
+    await createPatientSession(updated)
+
+    return Response.json({
+      success: true,
+      message: 'تم تحديث بيانات ملفك بنجاح ✓',
+      patient: sanitizePatient(updated),
+    })
+  } catch (error) {
+    console.error('Patient PATCH error:', error)
+    return Response.json({ error: 'حدث خطأ أثناء تحديث الملف' }, { status: 500 })
   }
 }

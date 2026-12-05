@@ -344,6 +344,24 @@ export default function SettingsHub({
                     className="w-full clinic-surface border clinic-border rounded-xl p-2.5 text-xs clinic-text outline-none text-left"
                   />
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] clinic-text-muted mb-1">
+                    رابط صفحة فيسبوك (اتركيه فارغًا لإخفاء الزر)
+                  </label>
+                  <input
+                    type="url"
+                    dir="ltr"
+                    placeholder="https://facebook.com/your-clinic-page"
+                    value={draft.clinic_contact.facebook_url || ''}
+                    onChange={(e) =>
+                      updateSection('clinic_contact', {
+                        ...draft.clinic_contact,
+                        facebook_url: e.target.value,
+                      })
+                    }
+                    className="w-full clinic-surface border clinic-border rounded-xl p-2.5 text-xs clinic-text outline-none text-left"
+                  />
+                </div>
               </div>
 
               <div>
