@@ -3,6 +3,7 @@ import './globals.css'
 import { Alexandria, IBM_Plex_Sans_Arabic } from 'next/font/google'
 import { ClinicSettingsProvider } from '@/lib/clinic-context'
 import PwaInstallPrompt from '@/components/PwaInstallPrompt'
+import { Analytics } from '@vercel/analytics/next'
 
 const alexandria = Alexandria({
   subsets: ['arabic'],
@@ -144,6 +145,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {children}
           <PwaInstallPrompt />
         </ClinicSettingsProvider>
+        <Analytics />
       </body>
     </html>
   )
